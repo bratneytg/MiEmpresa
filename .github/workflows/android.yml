@@ -38,7 +38,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ -n "$ANDROID_KEYSTORE_PATH" ]; then ./gradlew assembleRelease; else ./gradlew assembleDebug; fi
+          if [ -n "$ANDROID_KEYSTORE_PATH" ]; then ./gradlew assembleRelease --stacktrace; else ./gradlew assembleDebug --stacktrace; fi
           mkdir -p $RUNNER_TEMP/out && find app/build/outputs/apk -name '*.apk' -exec cp {} $RUNNER_TEMP/out/MiEmpresa.apk \;
 
       - uses: actions/upload-artifact@v4
