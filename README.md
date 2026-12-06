@@ -39,23 +39,26 @@ Solo pagas el consumo de la API. Por defecto los agentes usan **Claude Haiku 5.5
 
 ```bash
 git clone https://github.com/bratneytg/MiEmpresa.git && cd MiEmpresa
-bash deploy/instalar.sh          # crea .env con claves nuevas, arranca con Docker y te deja crear el usuario
+bash scripts/servidor.sh instalar     # crea .env con claves nuevas, arranca y activa las actualizaciones cada 10 min
+bash scripts/servidor.sh usuario      # crea tu usuario y contraseña
+bash scripts/servidor.sh publicar     # la publica en https://hub.<tu-red>.ts.net:8443 (Tailscale Funnel)
+bash scripts/servidor.sh estado       # comprobar que todo va bien
 ```
 
-Para crear o cambiar el usuario y la contraseña cuando quieras:
-```bash
-docker compose exec api python -m app.cli crear-usuario
-docker compose exec api python -m app.cli cerrar-sesiones   # cierra todas las sesiones abiertas
-```
+| Comando | Qué hace |
+|---|---|
+| `bash scripts/servidor.sh actualizar` | Descarga cambios de GitHub y reconstruye si los hay. Si la versión nueva no arranca, vuelve sola a la anterior |
+| `bash scripts/servidor.sh actualizaciones` | Programa `actualizar` cada 10 minutos (cron); `actualizaciones off` para quitarlo |
+| `bash scripts/servidor.sh estado` | Resumen: API, worker, Funnel, actualizaciones y últimas alertas |
+| `bash scripts/servidor.sh logs` | Últimas líneas de la API y del worker |
+| `bash scripts/servidor.sh copia` | Copia de seguridad (base de datos + `.env`) en `~/miempresa-copias` |
+| `docker compose exec api python -m app.cli cerrar-sesiones` | Cierra todas las sesiones abiertas |
 
-Para publicarlo en internet con **Tailscale Funnel** (solo admite los puertos 443, 8443 y 10000):
-```bash
-sudo tailscale funnel --bg --https=10000 http://127.0.0.1:8750
-```
-La dirección será `https://hub.<tu-red>.ts.net:10000`. Es la que pondrás en el móvil y en Windows.
+Si una actualización llega mientras hay análisis en marcha, el worker espera a que terminen (hasta 10 min). Si aun así se cortan, vuelven a empezar solos.
 
-Para actualizar: `git pull && docker compose up -d --build`.
-Para hacer copia de seguridad: guarda el volumen `miempresa-data` y tu `.env`. Sin `MIEMPRESA_VAULT_KEY` no se pueden descifrar las claves guardadas.
+**Puertos de Tailscale en `hub`:** 443 → EConsultor, 10000 → ModaNet, **8443 → MiEmpresa**, 8444 → panel de EConsultor (solo Tailscale). Ojo: los comandos `panel` y `direccion` de EConsultor y `limpiar` de Horaculo vuelven a poner el panel de EConsultor en el 8443. Si eso pasa, `actualizar` deja una alerta en el registro y se arregla con `bash scripts/servidor.sh publicar`.
+
+Sin `MIEMPRESA_VAULT_KEY` (en `.env`) no se pueden descifrar las claves guardadas: guarda una copia.
 
 ## Apps
 

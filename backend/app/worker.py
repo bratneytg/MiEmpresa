@@ -25,13 +25,25 @@ WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
 
 
 def recover_interrupted() -> None:
-    """Desafíos que estaban en marcha cuando se paró el worker: se marcan para que puedas relanzarlos."""
+    """Desafíos que estaban en marcha cuando se paró el worker (p. ej. por una actualización):
+    se vuelven a poner en cola desde cero, hasta 3 intentos."""
+    from sqlalchemy import delete
+
+    from .models import DeptAnalysis, InterdeptRequest
+
     with session_scope() as db:
         rows = db.scalars(select(Challenge).where(Challenge.status == "running")).all()
         for c in rows:
-            c.status, c.stage = "error", "error"
-            c.error = "Interrumpido por un reinicio del servidor. Puedes relanzarlo."
-            db.add(Event(challenge_id=c.id, kind="error", message=c.error))
+            if (c.attempts or 0) < 3:
+                db.execute(delete(DeptAnalysis).where(DeptAnalysis.challenge_id == c.id))
+                db.execute(delete(InterdeptRequest).where(InterdeptRequest.challenge_id == c.id,
+                                                          InterdeptRequest.status == "pendiente"))
+                c.status, c.stage, c.progress, c.error = "queued", "cola", 0.0, ""
+                db.add(Event(challenge_id=c.id, kind="cola", message="El servidor se reinició: el análisis vuelve a empezar"))
+            else:
+                c.status, c.stage = "error", "error"
+                c.error = "Se interrumpió varias veces por reinicios del servidor. Puedes relanzarlo."
+                db.add(Event(challenge_id=c.id, kind="error", message=c.error))
 
 
 def claim_next() -> int | None:

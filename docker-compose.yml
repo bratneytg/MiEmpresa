@@ -1,4 +1,4 @@
-# MiEmpresa en tu servidor Ubuntu:  docker compose up -d --build
+# MiEmpresa en tu servidor Ubuntu: usa  bash scripts/servidor.sh instalar
 # La API solo escucha en 127.0.0.1; se publica a internet con Tailscale Funnel (ver README).
 services:
   api:
@@ -6,6 +6,8 @@ services:
     image: miempresa:latest
     restart: unless-stopped
     env_file: .env
+    environment:
+      MIEMPRESA_COMMIT: ${MIEMPRESA_COMMIT:-}
     volumes: [miempresa-data:/data]
     ports: ["127.0.0.1:${MIEMPRESA_PORT:-8750}:8750"]
     read_only: true
@@ -24,6 +26,8 @@ services:
     depends_on: [api]
     env_file: .env
     command: ["python", "-m", "app.worker"]
+    # Al actualizar, deja terminar los análisis en curso antes de parar (si no, se relanzan solos al volver).
+    stop_grace_period: 10m
     volumes: [miempresa-data:/data]
     read_only: true
     tmpfs: [/tmp]

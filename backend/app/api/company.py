@@ -162,7 +162,7 @@ def retry_challenge(cid: int, db: Session = Depends(get_db)):
     db.execute(delete(DeptAnalysis).where(DeptAnalysis.challenge_id == cid))
     db.execute(delete(InterdeptRequest).where(InterdeptRequest.challenge_id == cid,
                                               InterdeptRequest.status == "pendiente"))
-    c.status, c.stage, c.progress, c.error, c.finished_at = "queued", "cola", 0.0, "", None
+    c.status, c.stage, c.progress, c.error, c.finished_at, c.attempts = "queued", "cola", 0.0, "", None, 0
     db.add(Event(challenge_id=cid, kind="cola", message="Relanzado: vuelve a la cola"))
     db.commit()
     return serial.challenge_summary(c)
