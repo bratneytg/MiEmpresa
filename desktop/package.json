@@ -1,0 +1,48 @@
+{
+  "name": "miempresa-desktop",
+  "productName": "MiEmpresa",
+  "version": "1.0.0",
+  "description": "MiEmpresa para Windows",
+  "main": "main.js",
+  "author": "MiEmpresa",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable --publish never"
+  },
+  "build": {
+    "appId": "com.miempresa.desktop",
+    "productName": "MiEmpresa",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "setup.html",
+      "build/icon.png"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "MiEmpresa"
+    },
+    "portable": {
+      "artifactName": "MiEmpresa-portable-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "appId": "com.miempresa.app",
+  "appName": "MiEmpresa",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false },
+  "server": { "androidScheme": "https" },
+  "plugins": { "StatusBar": { "backgroundColor": "#070b1a", "style": "DARK" } }
+}
