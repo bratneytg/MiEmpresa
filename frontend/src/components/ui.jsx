@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { STATUS } from '../lib/format'
 
 const ToastCtx = createContext(() => {})
@@ -31,6 +32,12 @@ export function ToastProvider({ children }) {
 }
 
 export function Modal({ open, onClose, title, children, width }) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e) => e.key === 'Escape' && onClose?.()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
   return (
     <AnimatePresence>
       {open && (
@@ -72,7 +79,7 @@ export function Field({ label, children, hint }) {
 }
 
 export function Md({ children }) {
-  return <div className="md"><ReactMarkdown>{children || ''}</ReactMarkdown></div>
+  return <div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{children || ''}</ReactMarkdown></div>
 }
 
 export function Ring({ value = 0, size = 64, stroke = 7, color = '#22d3ee', label, children }) {

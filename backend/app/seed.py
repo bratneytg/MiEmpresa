@@ -135,15 +135,12 @@ def seed(db: Session) -> None:
     if db.scalar(select(Department.id).limit(1)) is not None:
         return
 
-    haiku = ModelConfig(label="Claude Haiku 5.5", provider="anthropic", model_name="claude-haiku-5-5",
-                        price_in=0.10, price_out=0.50, max_tokens=1800)
-    sonnet = ModelConfig(label="Claude Sonnet 5.5", provider="anthropic", model_name="claude-sonnet-5-5",
-                         price_in=2.0, price_out=10.0, max_tokens=2500)
-    opus = ModelConfig(label="Claude Opus 5.5", provider="anthropic", model_name="claude-opus-5-5",
-                       price_in=4.0, price_out=20.0, max_tokens=2500)
-    sim = ModelConfig(label="Simulación (gratis, sin IA)", provider="simulacion", model_name="simulacion",
-                      price_in=0, price_out=0, max_tokens=1500)
-    db.add_all([haiku, sonnet, opus, sim])
+    from .plans import apply_plan, ensure_catalog
+
+    catalog = ensure_catalog(db)
+    haiku, sonnet = catalog["haiku"], catalog["sonnet"]
+    db.add(ModelConfig(label="Simulación (gratis, sin IA)", provider="simulacion", model_name="simulacion",
+                       price_in=0, price_out=0, max_tokens=1500, tier="economico"))
     db.flush()
 
     db.add(HRSettings(router_model_id=haiku.id, moderator_model_id=sonnet.id, default_agent_model_id=haiku.id,
@@ -165,3 +162,4 @@ def seed(db: Session) -> None:
     for name, desc, icon, color in PROJECTS:
         db.add(Project(name=name, description=desc, icon=icon, color=color))
     db.commit()
+    apply_plan(db)  # modelos por departamento según su importancia (si falta una clave, se usa Haiku)

@@ -9,7 +9,7 @@ RUN npm run build
 # --- 2) Servidor (API + worker) ---
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    MIEMPRESA_DATA_DIR=/data MIEMPRESA_STATIC_DIR=/app/web
+    MIEMPRESA_DATA_DIR=/data MIEMPRESA_STATIC_DIR=/app/web MIEMPRESA_PROJECTS_DIR=/proyectos
 WORKDIR /app
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

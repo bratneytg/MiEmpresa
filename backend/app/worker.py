@@ -17,7 +17,8 @@ from sqlalchemy import select, update
 from . import config
 from .db import init_db, session_scope
 from .engine import run_challenge
-from .models import Challenge, Event
+from .models import Challenge, Event, Project
+from .projects_sync import claim_project, sync_project
 from .seed import seed
 
 log = logging.getLogger("miempresa.worker")
@@ -46,6 +47,12 @@ def recover_interrupted() -> None:
                 db.add(Event(challenge_id=c.id, kind="error", message=c.error))
 
 
+def recover_projects() -> None:
+    with session_scope() as db:
+        for p in db.scalars(select(Project).where(Project.sync_status == "analizando")):
+            p.sync_status = "cola"
+
+
 def claim_next() -> int | None:
     with session_scope() as db:
         cid = db.scalar(select(Challenge.id).where(Challenge.status == "queued").order_by(Challenge.id).limit(1))
@@ -66,6 +73,7 @@ async def main() -> None:
     with session_scope() as db:
         seed(db)
     recover_interrupted()
+    recover_projects()
     sem = asyncio.Semaphore(config.WORKER_CONCURRENCY)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -83,8 +91,23 @@ async def main() -> None:
             await run_challenge(cid)
             log.info("Desafío %s terminado", cid)
 
+    project_task: asyncio.Task | None = None
+
+    async def handle_project(pid: int):
+        log.info("Analizando proyecto %s", pid)
+        try:
+            await sync_project(pid)
+        except Exception:  # noqa: BLE001
+            log.exception("Fallo al analizar el proyecto %s", pid)
+
     while not stop.is_set():
         claimed = False
+        if project_task is None or project_task.done():
+            pid = claim_project()
+            if pid is not None:
+                project_task = asyncio.create_task(handle_project(pid))
+                tasks.add(project_task)
+                project_task.add_done_callback(tasks.discard)
         if not sem.locked():
             cid = claim_next()
             if cid is not None:

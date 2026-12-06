@@ -14,7 +14,7 @@ from sqlalchemy import func, select, update
 
 from . import simulation
 from .db import session_scope
-from .llm import LLMError, ModelSpec, complete, extract_json
+from .llm import PROVIDERS, LLMError, ModelSpec, complete, extract_json
 from .models import (
     Agent,
     ApiKey,
@@ -99,7 +99,21 @@ class Run:
     def _spec(self, m: ModelConfig | None) -> ModelSpec:
         if self.simulation or m is None:
             return ModelSpec("simulacion", "simulacion", "", 1500, 0, 0, "Simulación")
-        return ModelSpec(m.provider, m.model_name, m.base_url or "", m.max_tokens, m.price_in, m.price_out, m.label)
+        return ModelSpec(m.provider, m.model_name, m.base_url or "", m.max_tokens, m.price_in, m.price_out, m.label,
+                         m.reasoning_effort or "")
+
+    def _resolve(self, db, m: ModelConfig | None, explicit_key_id: int | None, fallback: ModelConfig | None,
+                 who: str) -> tuple[ModelSpec, str | None]:
+        """Modelo + clave. Si falta la clave de ese proveedor, se usa el modelo por defecto y se avisa."""
+        spec, key = self._spec(m), self._key_for(db, m, explicit_key_id)
+        needs_key = m is not None and not self.simulation and m.provider not in ("simulacion", "openai_compatible")
+        if needs_key and not key and fallback is not None and fallback.id != m.id:
+            fkey = self._key_for(db, fallback, None)
+            if fkey or fallback.provider == "simulacion":
+                self.notes.append((getattr(self, "_cur_dept", None), f"{who}: sin clave de {PROVIDERS.get(m.provider, {}).get('label', m.provider)}, "
+                                  f"usa {fallback.label}"))
+                return self._spec(fallback), fkey
+        return spec, key
 
     def _key_for(self, db, m: ModelConfig | None, explicit_key_id: int | None) -> str | None:
         if self.simulation or m is None or m.provider == "simulacion":
@@ -110,6 +124,8 @@ class Run:
                 if k:
                     return decrypt_secret(k.encrypted_value)
         k = db.scalar(select(ApiKey).where(ApiKey.provider == m.provider).order_by(ApiKey.id))
+        if k is None and m.provider == "openai_compatible":
+            return None
         return decrypt_secret(k.encrypted_value) if k else None
 
     async def call(self, *, stage: str, spec: ModelSpec, key: str | None, system: str, user: str,
@@ -165,14 +181,23 @@ class Run:
             default_model = db.get(ModelConfig, s.default_agent_model_id) if s.default_agent_model_id else None
             router_m = db.get(ModelConfig, s.router_model_id) if s.router_model_id else default_model
             moder_m = db.get(ModelConfig, s.moderator_model_id) if s.moderator_model_id else default_model
-            self.router = (self._spec(router_m), self._key_for(db, router_m, None))
-            self.moderator = (self._spec(moder_m), self._key_for(db, moder_m, None))
+            self.notes: list[str] = []
+            self.router = self._resolve(db, router_m, None, default_model, "Dirección")
+            self.moderator = self._resolve(db, moder_m, None, default_model, "Moderador")
+            self.dept_moderators: dict[int, tuple] = {}
 
             projects = db.scalars(select(Project).where(Project.id.in_(c.project_ids or []))).all()
             self.projects_txt = "\n".join(f"- {p.name} ({p.stage}): {p.description}" for p in projects)
+            # Ficha de cada proyecto (leída de GitHub o del servidor): va en el prompt de sistema, que se cachea.
+            fichas = []
+            for p in projects:
+                if p.knowledge:
+                    fichas.append(f"### Proyecto {p.name}\n{p.knowledge[:7000]}")
+            self.projects_knowledge = "\n\n".join(fichas)
 
             self.departments: list[DeptCtx] = []
             for d in db.scalars(select(Department).where(Department.active.is_(True)).order_by(Department.sort_order)):
+                self._cur_dept = d.id
                 agents = []
                 for a in d.agents:
                     if not a.active:
@@ -180,10 +205,15 @@ class Run:
                     m = db.get(ModelConfig, a.model_id) if a.model_id else default_model
                     if m is not None and not m.active:
                         m = default_model
+                    spec, key = self._resolve(db, m, a.api_key_id, default_model, f"{a.name} ({d.name})")
                     agents.append(AgentCtx(a.id, a.name, a.role_title, a.archetype, a.profile, a.is_maverick,
-                                           a.temperature, a.avatar_seed, self._spec(m), self._key_for(db, m, a.api_key_id)))
+                                           a.temperature, a.avatar_seed, spec, key))
                 if agents:
                     self.departments.append(DeptCtx(d.id, d.slug, d.name, d.mission, agents))
+                    if d.moderator_model_id:
+                        dm = db.get(ModelConfig, d.moderator_model_id)
+                        if dm is not None and dm.active:
+                            self.dept_moderators[d.id] = self._resolve(db, dm, None, default_model, f"Moderador de {d.name}")
 
             if not self.simulation and self.settings["budget"] > 0:
                 start = _utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -223,7 +253,10 @@ Reglas obligatorias:
 - Responde ÚNICAMENTE con un objeto JSON válido, sin texto adicional.
 
 Departamentos existentes (para las solicitudes):
-{self.dept_list_txt()}"""
+{self.dept_list_txt()}""" + (f"""
+
+FICHAS DE LOS PROYECTOS IMPLICADOS (generadas leyendo su código; úsalas como hechos sobre el proyecto):
+{self.projects_knowledge}""" if self.projects_knowledge else "")
 
     # --------------------------------------------------------------- etapas
     async def route(self) -> list[DeptCtx]:
@@ -377,7 +410,7 @@ Departamentos existentes (para las solicitudes):
         # 3) Moderación: un moderador neutral puntúa con criterios y sintetiza.
         self.set_analysis(analysis_id, stage="evaluacion")
         self.event("evaluacion", f"El moderador de {dept.name} evalúa los caminos", dept.id)
-        spec, key = self.moderator
+        spec, key = self.dept_moderators.get(dept.id, self.moderator)
         system = (f"{self.settings['company_context']}\n\nEres el moderador neutral del departamento de {dept.name}. "
                   "Evalúas las propuestas y el debate sin sesgo de confirmación: no favoreces la opción convencional por "
                   "defecto ni la original por ser original. Juzgas desde la perspectiva de este departamento únicamente. "
@@ -476,6 +509,9 @@ Departamentos existentes (para las solicitudes):
         self.event("inicio", "Desafío recibido por la dirección" + (" (modo simulación)" if self.simulation else ""))
         chosen = await self.route()
         self._selected = [d.id for d in chosen]
+        for dep, note in dict.fromkeys(self.notes):
+            if dep is None or dep in self._selected:
+                self.event("aviso", note, dep)
         self.set_challenge(stage="propuestas", progress=0.08)
         analyses = []
         with session_scope() as db:

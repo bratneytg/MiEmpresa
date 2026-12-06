@@ -56,7 +56,7 @@ class ApiKey(Base):
     __tablename__ = "api_keys"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
-    provider: Mapped[str] = mapped_column(String(40))  # anthropic | openai_compatible
+    provider: Mapped[str] = mapped_column(String(40))  # anthropic | openai | google | deepseek | openai_compatible | github
     encrypted_value: Mapped[str] = mapped_column(Text)
     last4: Mapped[str] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -66,12 +66,15 @@ class ModelConfig(Base):
     __tablename__ = "model_configs"
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str] = mapped_column(String(80))
-    provider: Mapped[str] = mapped_column(String(40))  # anthropic | openai_compatible | simulacion
+    provider: Mapped[str] = mapped_column(String(40))  # anthropic | openai | google | deepseek | openai_compatible | simulacion
     model_name: Mapped[str] = mapped_column(String(120))
     base_url: Mapped[str] = mapped_column(String(255), default="")
     price_in: Mapped[float] = mapped_column(Float, default=0.0)  # USD por millón de tokens
     price_out: Mapped[float] = mapped_column(Float, default=0.0)
     max_tokens: Mapped[int] = mapped_column(Integer, default=1500)
+    # Esfuerzo de razonamiento (OpenAI/Gemini/DeepSeek): "", minimal, low, medium, high. Más esfuerzo = más tokens.
+    reasoning_effort: Mapped[str] = mapped_column(String(10), default="")
+    tier: Mapped[str] = mapped_column(String(15), default="")  # economico | equilibrado | potente
     default_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -84,6 +87,9 @@ class Department(Base):
     icon: Mapped[str] = mapped_column(String(16), default="🏢")
     color: Mapped[str] = mapped_column(String(16), default="#6366f1")
     mission: Mapped[str] = mapped_column(Text, default="")
+    importance: Mapped[str] = mapped_column(String(10), default="media")  # alta | media | baja
+    # Moderador propio (p. ej. uno mejor para Legal/Finanzas y uno barato para Soporte). Vacío = el de Ajustes.
+    moderator_model_id: Mapped[int | None] = mapped_column(ForeignKey("model_configs.id", ondelete="SET NULL"), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     agents: Mapped[list["Agent"]] = relationship(back_populates="department", order_by="Agent.sort_order")
@@ -130,6 +136,19 @@ class Project(Base):
     color: Mapped[str] = mapped_column(String(16), default="#22d3ee")
     icon: Mapped[str] = mapped_column(String(16), default="📦")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Conocimiento del proyecto para los agentes (se genera leyendo GitHub o una carpeta del servidor)
+    repo_full_name: Mapped[str] = mapped_column(String(200), default="")  # usuario/repo
+    local_path: Mapped[str] = mapped_column(String(255), default="")  # carpeta dentro de /proyectos (solo lectura)
+    knowledge: Mapped[str] = mapped_column(Text, default="")  # ficha técnica generada (markdown)
+    file_tree: Mapped[str] = mapped_column(Text, default="")
+    languages: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_commit: Mapped[str] = mapped_column(String(64), default="")
+    last_commit_msg: Mapped[str] = mapped_column(Text, default="")
+    sync_status: Mapped[str] = mapped_column(String(20), default="nunca")  # nunca|cola|analizando|listo|error
+    sync_error: Mapped[str] = mapped_column(Text, default="")
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto_sync: Mapped[bool] = mapped_column(Boolean, default=True)
+    sync_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
 
 
 # ------------------------------------------------------------- desafíos ---

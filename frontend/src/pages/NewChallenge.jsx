@@ -84,7 +84,7 @@ export default function NewChallenge() {
             <h3>📦 Proyectos afectados</h3>
             <div className="row wrap mt">
               {projects.filter((p) => p.active).map((p) => (
-                <span key={p.id} className={`chip click ${projs.includes(p.id) ? 'on' : ''}`} onClick={() => toggle(projs, setProjs, p.id)}>{p.icon} {p.name}</span>
+                <span key={p.id} className={`chip click ${projs.includes(p.id) ? 'on' : ''}`} onClick={() => toggle(projs, setProjs, p.id)} title={p.has_knowledge ? 'Los agentes leerán su ficha técnica' : 'Sin ficha: conéctalo a GitHub en Proyectos'}>{p.icon} {p.name}{p.has_knowledge ? ' 📚' : ''}</span>
               ))}
             </div>
           </motion.div>

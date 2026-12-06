@@ -22,6 +22,7 @@ def agent(a: Agent) -> dict:
 
 def department(d: Department, with_agents: bool = True) -> dict:
     out = {"id": d.id, "slug": d.slug, "name": d.name, "icon": d.icon, "color": d.color, "mission": d.mission,
+           "importance": d.importance or "media", "moderator_model_id": d.moderator_model_id,
            "active": d.active, "sort_order": d.sort_order}
     if with_agents:
         out["agents"] = [agent(a) for a in d.agents]
@@ -31,6 +32,7 @@ def department(d: Department, with_agents: bool = True) -> dict:
 def model_cfg(m: ModelConfig) -> dict:
     return {"id": m.id, "label": m.label, "provider": m.provider, "model_name": m.model_name, "base_url": m.base_url,
             "price_in": m.price_in, "price_out": m.price_out, "max_tokens": m.max_tokens,
+            "reasoning_effort": m.reasoning_effort or "", "tier": m.tier or "",
             "default_key_id": m.default_key_id, "active": m.active}
 
 
@@ -38,9 +40,17 @@ def api_key(k: ApiKey) -> dict:
     return {"id": k.id, "name": k.name, "provider": k.provider, "masked": f"••••••••{k.last4}", "created_at": k.created_at}
 
 
-def project(p: Project) -> dict:
-    return {"id": p.id, "name": p.name, "description": p.description, "repo_url": p.repo_url, "stage": p.stage,
-            "color": p.color, "icon": p.icon, "active": p.active}
+def project(p: Project, full: bool = False) -> dict:
+    out = {"id": p.id, "name": p.name, "description": p.description, "repo_url": p.repo_url, "stage": p.stage,
+           "color": p.color, "icon": p.icon, "active": p.active, "repo_full_name": p.repo_full_name or "",
+           "local_path": p.local_path or "", "sync_status": p.sync_status or "nunca", "sync_error": p.sync_error or "",
+           "synced_at": p.synced_at, "last_commit": p.last_commit or "", "last_commit_msg": p.last_commit_msg or "",
+           "languages": p.languages or {}, "auto_sync": p.auto_sync, "has_knowledge": bool(p.knowledge),
+           "sync_cost_usd": round(p.sync_cost_usd or 0, 5)}
+    if full:
+        out["knowledge"] = p.knowledge or ""
+        out["file_tree"] = p.file_tree or ""
+    return out
 
 
 def challenge_summary(c: Challenge) -> dict:

@@ -119,3 +119,68 @@ def test_anthropic_provider_shape():
     assert seen["body"]["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert llm.extract_json(res.text)["titulo"] == "X"
     assert abs(spec.cost(res.tokens_in, res.tokens_out) - 0.00035) < 1e-9
+
+
+def test_openai_protocol_shape():
+    """OpenAI: max_completion_tokens + reasoning_effort; si el modelo no admite temperature, se reintenta sin ella."""
+    import json
+
+    import httpx
+
+    from app import llm
+
+    bodies = []
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "temperature" in body:
+            return httpx.Response(400, json={"error": {"message": "Unsupported parameter: 'temperature'"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": 1}'}}],
+                                         "usage": {"prompt_tokens": 100, "completion_tokens": 50}})
+
+    llm._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    spec = llm.ModelSpec("openai", "gpt-6-luna", "", 3000, 0.1, 0.5, "GPT", "low")
+    res = asyncio.run(llm.complete(spec, "sk-x", "s", "u", temperature=0.7, simulate=dict))
+    llm._client = None
+    assert res.tokens_out == 50 and len(bodies) == 2
+    assert bodies[0]["max_completion_tokens"] == 3000 and bodies[0]["reasoning_effort"] == "low"
+    assert "temperature" not in bodies[1]
+
+
+def test_plan_and_local_project(tmp_path, monkeypatch):
+    from app import projects_sync
+    from app.models import Project
+
+    proj = tmp_path / "Ganga"
+    (proj / "src").mkdir(parents=True)
+    (proj / "README.md").write_text("# Ganga\nRastreador de ofertas. api_key = abcdef123456")
+    (proj / "package.json").write_text('{"name": "ganga"}')
+    (proj / ".env").write_text("SECRETO=no-debe-leerse")
+    (proj / "src" / "app.js").write_text("console.log(1)")
+    monkeypatch.setattr(projects_sync, "PROJECTS_DIR", tmp_path)
+
+    with TestClient(app) as client:
+        h, _ = auth(client)
+        plan = client.get("/api/hr/plan", headers=h).json()
+        assert len(plan["rows"]) == 9 and "openai" in plan["missing_keys"]
+        assert client.post("/api/hr/plan/apply", headers=h).json()["agents_updated"] == 27
+        est = client.get("/api/hr/estimate", headers=h).json()
+        assert all(d["cost"] > 0 for d in est["departments"])
+        assert client.get("/api/projects/local-folders", headers=h).json()["folders"] == ["Ganga"]
+        ganga = next(p for p in client.get("/api/projects", headers=h).json() if p["name"] == "Ganga")
+        r = client.put(f"/api/projects/{ganga['id']}", headers=h, json={**ganga, "local_path": "Ganga"})
+        assert r.json()["sync_status"] == "cola"
+        assert client.put(f"/api/projects/{ganga['id']}", headers=h, json={**ganga, "local_path": "../etc"}).status_code == 400
+        r = client.put(f"/api/projects/{ganga['id']}", headers=h,
+                       json={**ganga, "local_path": "", "repo_full_name": "https://github.com/bratneytg/Ganga.git"})
+        assert r.json()["repo_full_name"] == "bratneytg/Ganga"
+        client.put(f"/api/projects/{ganga['id']}", headers=h, json={**ganga, "local_path": "Ganga", "repo_full_name": ""})
+
+    asyncio.run(projects_sync.sync_project(ganga["id"]))
+    with session_scope() as db:
+        p = db.get(Project, ganga["id"])
+        assert p.sync_status == "listo", p.sync_error
+        assert "Rastreador de ofertas" in p.knowledge and "abcdef123456" not in p.knowledge
+        assert "SECRETO" not in p.knowledge and ".env" not in p.file_tree
+        assert "src/app.js" in p.file_tree

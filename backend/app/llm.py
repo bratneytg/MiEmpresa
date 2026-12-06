@@ -19,6 +19,19 @@ class LLMError(Exception):
     pass
 
 
+# Proveedores admitidos. Los que no son Anthropic hablan el formato de OpenAI (chat/completions).
+PROVIDERS: dict[str, dict] = {
+    "anthropic": {"label": "Anthropic (Claude)", "protocol": "anthropic", "base_url": "https://api.anthropic.com"},
+    "openai": {"label": "OpenAI (GPT)", "protocol": "openai", "base_url": "https://api.openai.com/v1"},
+    "google": {"label": "Google (Gemini)", "protocol": "openai",
+               "base_url": "https://generativelanguage.googleapis.com/v1beta/openai"},
+    "deepseek": {"label": "DeepSeek", "protocol": "openai", "base_url": "https://api.deepseek.com"},
+    "openai_compatible": {"label": "Otro compatible con OpenAI", "protocol": "openai", "base_url": ""},
+    "simulacion": {"label": "Simulación", "protocol": "simulacion", "base_url": ""},
+}
+KEY_PROVIDERS = [p for p in PROVIDERS if p != "simulacion"] + ["github"]
+
+
 @dataclass
 class LLMResult:
     text: str
@@ -35,6 +48,7 @@ class ModelSpec:
     price_in: float
     price_out: float
     label: str
+    reasoning_effort: str = ""
 
     def cost(self, tin: int, tout: int) -> float:
         return (tin * self.price_in + tout * self.price_out) / 1_000_000
@@ -83,7 +97,7 @@ async def _anthropic(spec: ModelSpec, key: str, system: str, user: str, temperat
     }
     if temperature is not None:
         body["temperature"] = temperature
-    url = (spec.base_url.rstrip("/") + "/v1/messages") if spec.base_url else ANTHROPIC_URL
+    url = (spec.base_url.rstrip("/") + "/v1/messages") if spec.base_url and "api.anthropic.com" not in spec.base_url else ANTHROPIC_URL
     resp = await _post_with_retries(url, headers, body)
     if resp.status_code == 400 and "temperature" in resp.text and "temperature" in body:
         body.pop("temperature")
@@ -100,21 +114,44 @@ async def _anthropic(spec: ModelSpec, key: str, system: str, user: str, temperat
 
 async def _openai_compatible(spec: ModelSpec, key: str | None, system: str, user: str,
                              temperature: float | None, max_tokens: int) -> LLMResult:
-    if not spec.base_url:
+    base = spec.base_url or PROVIDERS.get(spec.provider, {}).get("base_url", "")
+    if not base:
         raise LLMError("El modelo compatible con OpenAI necesita una URL base (p. ej. https://api.openai.com/v1)")
     headers = {"content-type": "application/json"}
     if key:
         headers["authorization"] = f"Bearer {key}"
     body: dict[str, Any] = {
         "model": spec.model_name,
-        "max_tokens": max_tokens,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
+    # OpenAI (modelos de razonamiento) usa max_completion_tokens; el resto, max_tokens.
+    body["max_completion_tokens" if spec.provider == "openai" else "max_tokens"] = max_tokens
     if temperature is not None:
         body["temperature"] = temperature
-    resp = await _post_with_retries(spec.base_url.rstrip("/") + "/chat/completions", headers, body)
+    if spec.reasoning_effort:
+        body["reasoning_effort"] = spec.reasoning_effort
+    url = base.rstrip("/") + "/chat/completions"
+    resp = await _post_with_retries(url, headers, body)
+    # Algunos modelos no aceptan ciertos parámetros: se quitan y se reintenta (hasta 3 veces).
+    for _ in range(3):
+        if resp.status_code != 400:
+            break
+        txt = resp.text.lower()
+        removed = False
+        for param in ("temperature", "reasoning_effort", "max_completion_tokens", "max_tokens"):
+            if param in body and param in txt:
+                value = body.pop(param)
+                if param == "max_tokens":
+                    body["max_completion_tokens"] = value
+                elif param == "max_completion_tokens" and "max_tokens" not in txt:
+                    body["max_tokens"] = value
+                removed = True
+                break
+        if not removed:
+            break
+        resp = await _post_with_retries(url, headers, body)
     if resp.status_code >= 400:
-        raise LLMError(f"Proveedor {resp.status_code}: {_short(resp.text)}")
+        raise LLMError(f"{PROVIDERS.get(spec.provider, {}).get('label', spec.provider)} {resp.status_code}: {_short(resp.text)}")
     data = resp.json()
     text = data["choices"][0]["message"].get("content") or ""
     usage = data.get("usage", {})
@@ -132,7 +169,9 @@ async def complete(spec: ModelSpec, key: str | None, system: str, user: str, *, 
         if not key:
             raise LLMError(f"No hay API key de Anthropic para «{spec.label}». Añádela en RRHH → Claves API.")
         return await _anthropic(spec, key, system, user, temperature, max_tokens)
-    if spec.provider == "openai_compatible":
+    if PROVIDERS.get(spec.provider, {}).get("protocol") == "openai":
+        if not key and spec.provider != "openai_compatible":
+            raise LLMError(f"No hay API key de {PROVIDERS[spec.provider]['label']} para «{spec.label}». Añádela en RRHH → Claves API.")
         return await _openai_compatible(spec, key, system, user, temperature, max_tokens)
     raise LLMError(f"Proveedor desconocido: {spec.provider}")
 

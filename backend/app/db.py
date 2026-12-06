@@ -56,3 +56,31 @@ def init_db() -> None:
     from . import models  # noqa: F401
 
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """Migración ligera: añade las columnas nuevas a las tablas que ya existían (sin perder datos)."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                coltype = col.type.compile(dialect=engine.dialect)
+                default = ""
+                d = col.default.arg if col.default is not None and not callable(col.default.arg) else None
+                if isinstance(d, bool):
+                    default = f" DEFAULT {'1' if d else '0'}" if _is_sqlite else f" DEFAULT {str(d).lower()}"
+                elif isinstance(d, (int, float)):
+                    default = f" DEFAULT {d}"
+                elif isinstance(d, str):
+                    default = " DEFAULT '" + d.replace("'", "''") + "'"
+                elif d is not None or col.type.__class__.__name__ == "JSON":
+                    default = " DEFAULT '{}'" if isinstance(d, dict) or d is None else " DEFAULT '[]'"
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {coltype}{default}'))

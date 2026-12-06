@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -5,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from .. import projects_sync
 from ..db import get_db
 from ..models import (
     Challenge,
@@ -39,6 +41,46 @@ class ProjectIn(BaseModel):
     color: str = Field(default="#22d3ee", max_length=16)
     icon: str = Field(default="📦", max_length=16)
     active: bool = True
+    repo_full_name: str = Field(default="", max_length=200)
+    local_path: str = Field(default="", max_length=255)
+    auto_sync: bool = True
+
+
+class ImportIn(BaseModel):
+    repos: list[str] = Field(max_length=100)
+    analyze: bool = True
+
+
+def _norm_repo(value: str) -> str:
+    """Acepta usuario/repo o una URL de GitHub y devuelve usuario/repo."""
+    v = value.strip().removesuffix(".git").rstrip("/")
+    m = re.search(r"github\.com[/:]([\w.-]+/[\w.-]+)", v)
+    if m:
+        v = m.group(1)
+    if v and not re.fullmatch(r"[\w.-]+/[\w.-]+", v):
+        raise HTTPException(400, "Repositorio no válido: usa usuario/repo o la URL de GitHub")
+    return v
+
+
+def _apply_project(p: Project, body: ProjectIn) -> None:
+    before = (p.repo_full_name or "", p.local_path or "")
+    data = body.model_dump()
+    if body.repo_full_name.strip():
+        data["repo_full_name"] = _norm_repo(body.repo_full_name)
+    elif "github.com" in (body.repo_url or ""):
+        data["repo_full_name"] = _norm_repo(body.repo_url)
+    else:
+        data["repo_full_name"] = ""
+    data["local_path"] = body.local_path.strip().strip("/")
+    if ".." in data["local_path"].split("/"):
+        raise HTTPException(400, "Carpeta no válida")
+    if data["repo_full_name"] and not data["repo_url"]:
+        data["repo_url"] = f"https://github.com/{data['repo_full_name']}"
+    for k, v in data.items():
+        setattr(p, k, v)
+    if (p.repo_full_name, p.local_path) != before:
+        p.last_commit, p.knowledge = "", ""
+        p.sync_status = "cola" if (p.repo_full_name or p.local_path) else "nunca"
 
 
 def _month_start() -> datetime:
@@ -205,8 +247,73 @@ def list_projects(db: Session = Depends(get_db)):
 
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectIn, db: Session = Depends(get_db)):
-    p = Project(**body.model_dump())
+    p = Project()
+    _apply_project(p, body)
     db.add(p)
+    db.commit()
+    return serial.project(p)
+
+
+@router.get("/projects/github/repos")
+async def github_repos(owner: str = "", db: Session = Depends(get_db)):
+    token = projects_sync.github_token(db)
+    try:
+        repos = await projects_sync.list_github_repos(token, owner.strip())
+    except projects_sync.SyncError as exc:
+        raise HTTPException(400, str(exc))
+    linked = {(p.repo_full_name or "").lower(): p.name for p in db.scalars(select(Project))}
+    for r in repos:
+        r["linked_to"] = linked.get(r["full_name"].lower())
+    return {"has_token": bool(token), "repos": repos}
+
+
+@router.get("/projects/local-folders")
+def local_folders():
+    return {"root": str(projects_sync.PROJECTS_DIR), "folders": projects_sync.list_local_folders()}
+
+
+@router.post("/projects/import")
+def import_projects(body: ImportIn, db: Session = Depends(get_db)):
+    """Crea un proyecto por repo, o enlaza el repo a un proyecto que ya se llame igual (p. ej. «Ganga»)."""
+    by_name = {p.name.lower().replace(" ", ""): p for p in db.scalars(select(Project))}
+    out = []
+    for raw in body.repos:
+        full = _norm_repo(raw)
+        if not full:
+            continue
+        name = full.split("/")[1]
+        p = db.scalar(select(Project).where(func.lower(Project.repo_full_name) == full.lower())) \
+            or by_name.get(name.lower().replace("-", "").replace("_", ""))
+        if p is None:
+            p = Project(name=name, icon="📦", color="#22d3ee")
+            db.add(p)
+        if (p.repo_full_name or "").lower() != full.lower():
+            p.last_commit, p.knowledge = "", ""
+        p.repo_full_name, p.repo_url = full, f"https://github.com/{full}"
+        p.sync_status = "cola" if body.analyze else "nunca"
+        out.append(p)
+    db.commit()
+    return [serial.project(p) for p in out]
+
+
+@router.get("/projects/{pid}")
+def get_project(pid: int, db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if p is None:
+        raise HTTPException(404, "Proyecto no encontrado")
+    return serial.project(p, full=True)
+
+
+@router.post("/projects/{pid}/sync")
+def sync_project(pid: int, force: bool = True, db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if p is None:
+        raise HTTPException(404, "Proyecto no encontrado")
+    if not (p.repo_full_name or p.local_path):
+        raise HTTPException(400, "Este proyecto no tiene repositorio ni carpeta asignados")
+    if force:
+        p.last_commit = ""
+    p.sync_status, p.sync_error = "cola", ""
     db.commit()
     return serial.project(p)
 
@@ -216,8 +323,7 @@ def update_project(pid: int, body: ProjectIn, db: Session = Depends(get_db)):
     p = db.get(Project, pid)
     if p is None:
         raise HTTPException(404, "Proyecto no encontrado")
-    for k, v in body.model_dump().items():
-        setattr(p, k, v)
+    _apply_project(p, body)
     db.commit()
     return serial.project(p)
 

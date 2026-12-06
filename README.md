@@ -32,6 +32,42 @@ Cada uno tiene un analista, un estratega y un disruptivo ⚡.
 - **Claves API**: bóveda cifrada en el servidor. Una clave no se vuelve a mostrar después de guardarla y los agentes no tienen acceso a esta sección. Cada agente puede usar su propia clave.
 - **Ajustes**: modelo de la dirección, del moderador y por defecto, rondas de debate, número máximo de departamentos, **presupuesto mensual** (al llegar al límite no se lanzan más análisis) y contexto de la empresa.
 
+
+## Modelos por departamento
+
+En **RRHH → Modelos → Plan recomendado** se asigna un modelo a cada agente según la importancia del departamento. Se mezclan proveedores dentro de cada uno para que no piensen todos igual.
+
+| Departamento | Importancia | Analista | Estratega | ⚡ Disruptivo | Moderador |
+|---|---|---|---|---|---|
+| Programación | alta | Claude Sonnet 5.5 | Claude Haiku 5.5 | DeepSeek V4 Pro | Sonnet 5.5 |
+| Finanzas | alta | GPT-6.1 Terra | Claude Haiku 5.5 | Gemini 3.8 Flash | Sonnet 5.5 |
+| Legal | alta | Claude Sonnet 5.5 | Gemini 3.1 Flash-Lite | GPT-6 Luna | Sonnet 5.5 |
+| Seguridad | alta | Claude Sonnet 5.5 | GPT-6 Luna | DeepSeek V4 Pro | Sonnet 5.5 |
+| Producto y Diseño | media | Gemini 3.1 Flash-Lite | Claude Haiku 5.5 | Gemini 3.8 Flash | Haiku 5.5 |
+| Marketing | media | GPT-6 Luna | Claude Haiku 5.5 | Gemini 3.8 Flash | Haiku 5.5 |
+| Datos y Analítica | media | DeepSeek V4 Pro | Claude Haiku 5.5 | Gemini 3.1 Flash-Lite | Haiku 5.5 |
+| Administración | baja | Claude Haiku 5.5 | GPT-6 Luna | DeepSeek Flash | Haiku 5.5 |
+| Atención al Cliente | baja | Claude Haiku 5.5 | Gemini 2.5 Flash-Lite | DeepSeek Flash | Haiku 5.5 |
+
+Si falta la clave de un proveedor, ese agente usa el modelo por defecto (Claude Haiku) y el desafío lo avisa. Las claves se añaden en **RRHH → Claves API**:
+- Anthropic: console.anthropic.com
+- OpenAI: platform.openai.com
+- Google (Gemini): aistudio.google.com
+- DeepSeek: platform.deepseek.com
+
+El esfuerzo de razonamiento de cada modelo se ajusta en su ficha: más esfuerzo da respuestas más pensadas y más caras.
+
+## Proyectos: que los agentes lean tu código
+
+Los agentes no leen el repositorio entero en cada desafío, porque sería caro. El servidor lee cada proyecto **una vez**, en modo **solo lectura**, y genera una **ficha técnica**: qué es, estado, tecnología, funcionalidades, datos personales, monetización y riesgos. Cuando eliges un proyecto en un desafío, los agentes reciben esa ficha.
+
+1. **GitHub** (recomendado): en **Proyectos → Importar de GitHub**, escribe tu usuario y marca los repos. Los que se llamen igual que un proyecto existente se enlazan a él.
+   - Repos **públicos**: no hace falta nada más.
+   - Repos **privados** o para evitar el límite de 60 peticiones por hora: crea un *fine-grained token* en github.com → Settings → Developer settings, con acceso a tus repos y solo permisos de lectura (*Contents: Read*, *Metadata: Read*). Guárdalo en **RRHH → Claves API** con el proveedor "GitHub".
+2. **Carpeta del servidor**: pon `MIEMPRESA_PROYECTOS=/ruta/con/tus/proyectos` en `.env` (una subcarpeta por proyecto) y ejecuta `docker compose up -d`. Se monta **solo lectura**. En cada proyecto elige su carpeta.
+
+Cada 12 horas el servidor comprueba si hay commits nuevos. Solo vuelve a generar la ficha si los hay, y cuesta unas décimas de céntimo con Haiku. Nunca se leen `.env`, claves ni keystores, y los valores con pinta de secreto se tapan.
+
 ## Coste
 Solo pagas el consumo de la API. Por defecto los agentes usan **Claude Haiku 5.5** (0,10 $ / 0,50 $ por millón de tokens de entrada / salida) y el moderador usa **Sonnet 5.5**. Además, el prompt de sistema se guarda en caché para abaratar la entrada. Un desafío de un departamento ronda **unos céntimos**. El **modo simulación** sirve para probar la app gratis, sin IA.
 

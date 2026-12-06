@@ -1,0 +1,1 @@
+Pon aquí (o en la carpeta de MIEMPRESA_PROYECTOS) una subcarpeta por proyecto. Se monta en solo lectura.

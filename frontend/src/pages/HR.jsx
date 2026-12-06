@@ -71,7 +71,8 @@ function Staff({ focus }) {
           <div className="row wrap">
             <div className="dept-icon" style={{ background: d.color + '30', border: `1px solid ${d.color}66` }}>{d.icon}</div>
             <div className="grow" style={{ minWidth: 180 }}>
-              <h3>{d.name} {!d.active && <span className="tag" style={{ background: 'rgba(148,163,255,.12)' }}>inactivo</span>}</h3>
+              <h3>{d.name} {!d.active && <span className="tag" style={{ background: 'rgba(148,163,255,.12)' }}>inactivo</span>}
+                <span className="tag" style={{ color: IMPORTANCE[d.importance || 'media'][1], background: IMPORTANCE[d.importance || 'media'][1] + '22' }}>importancia {IMPORTANCE[d.importance || 'media'][0].toLowerCase()}</span></h3>
               <div className="small muted">{d.mission}</div>
             </div>
             <button className="btn sm" onClick={() => setEditAgent({ department_id: d.id, name: '', role_title: '', archetype: 'analista', profile: '', is_maverick: false, temperature: .6, model_id: null, api_key_id: null, active: true, sort_order: d.agents.length })}>
@@ -94,7 +95,8 @@ function Staff({ focus }) {
                       <span className="tag" style={{ color: ar.color, background: ar.color + '22' }}>{a.is_maverick ? '⚡ ' : ''}{ar.label}</span>
                       <span className="tag" style={{ background: 'rgba(148,163,255,.1)' }}>🌡 {a.temperature}</span>
                     </div>
-                    <div className="small faint" style={{ marginTop: 6 }}>🧠 {modelLabel(a.model_id)}{a.api_key_id ? ' · 🔑 propia' : ''}</div>
+                    <div className="small faint row wrap" style={{ marginTop: 6, gap: 6 }}>🧠 {modelLabel(a.model_id)}{a.api_key_id ? ' · 🔑 propia' : ''}
+                      {models.find((m) => m.id === a.model_id) && <ProviderTag provider={models.find((m) => m.id === a.model_id).provider} />}</div>
                     <div className="row" style={{ gap: 6, marginTop: 8 }}>
                       <button className="btn sm" onClick={() => setEditAgent(a)}><Pencil size={13} /> Perfil</button>
                       <button className="btn sm danger icon-btn" title="Despedir" onClick={async () => {
@@ -118,6 +120,7 @@ function Staff({ focus }) {
 
 function DeptModal({ value, onClose, onSaved }) {
   const toast = useToast()
+  const { models } = useCompany()
   const [f, setF] = useState(value)
   useEffect(() => setF(value), [value])
   if (!f) return <Modal open={false} />
@@ -144,6 +147,19 @@ function DeptModal({ value, onClose, onSaved }) {
         <Field label="Misión" hint="De qué se ocupa: la dirección la usa para decidir a quién convocar.">
           <textarea className="textarea" value={f.mission} onChange={set('mission')} />
         </Field>
+        <div className="grid g2">
+          <Field label="Importancia" hint="Orientativa para repartir el esfuerzo (modelos más potentes donde un error cuesta más).">
+            <select className="select" value={f.importance || 'media'} onChange={set('importance')}>
+              <option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option>
+            </select>
+          </Field>
+          <Field label="Moderador de este departamento">
+            <select className="select" value={f.moderator_model_id || ''} onChange={(e) => setF({ ...f, moderator_model_id: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">El de Ajustes</option>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </Field>
+        </div>
         <div className="row"><Switch on={f.active} onChange={set('active')} /> Activo</div>
         {!f.id && <div className="row"><Switch on={f.create_default_agents} onChange={set('create_default_agents')} /> Crear los 3 agentes por defecto (con uno disruptivo)</div>}
         <div className="row between mt">
@@ -197,7 +213,7 @@ function AgentModal({ value, keys, onClose, onSaved }) {
           <Field label="Modelo">
             <select className="select" value={f.model_id || ''} onChange={set('model_id')}>
               <option value="">Por defecto (Ajustes de RRHH)</option>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              {models.map((m) => <option key={m.id} value={m.id}>{m.label} · {PROVIDER_LABEL[m.provider]}</option>)}
             </select>
           </Field>
           <Field label="Clave API" hint="Si no eliges, usa la clave del modelo o la primera de su proveedor.">
@@ -306,14 +322,77 @@ function Requests() {
 }
 
 /* ---------------------------------------------------------------- modelos */
-const PROVIDER_LABEL = { anthropic: 'Anthropic (Claude)', openai_compatible: 'Compatible con OpenAI', simulacion: 'Simulación' }
+export const PROVIDER_LABEL = {
+  anthropic: 'Anthropic (Claude)', openai: 'OpenAI (GPT)', google: 'Google (Gemini)', deepseek: 'DeepSeek',
+  openai_compatible: 'Otro compatible con OpenAI', simulacion: 'Simulación', github: 'GitHub (lectura de repos)',
+}
+export const PROVIDER_COLOR = { anthropic: '#d97757', openai: '#10a37f', google: '#4285f4', deepseek: '#4d6bfe', openai_compatible: '#94a3b8', simulacion: '#64748b', github: '#e5e7eb' }
+const TIER = { economico: ['Económico', '#4ade80'], equilibrado: ['Equilibrado', '#fbbf24'], potente: ['Potente', '#f472b6'] }
+const IMPORTANCE = { alta: ['Alta', '#f87171'], media: ['Media', '#fbbf24'], baja: ['Baja', '#4ade80'] }
+const EFFORT_LABEL = { '': 'Sin indicar', minimal: 'Mínimo', low: 'Bajo', medium: 'Medio', high: 'Alto' }
+
+export function ProviderTag({ provider }) {
+  const c = PROVIDER_COLOR[provider] || '#94a3b8'
+  return <span className="tag" style={{ color: c, background: c + '22', border: `1px solid ${c}55` }}>{PROVIDER_LABEL[provider] || provider}</span>
+}
+
+function PlanCard({ onApplied }) {
+  const toast = useToast()
+  const { deptById, departments } = useCompany()
+  const { data: plan } = useApi('/api/hr/plan')
+  const [busy, setBusy] = useState(false)
+  if (!plan) return null
+  const bySlug = Object.fromEntries(departments.map((d) => [d.slug, d]))
+  async function apply() {
+    if (!window.confirm('Se asignará un modelo a cada agente y moderador según el plan. ¿Continuar?')) return
+    setBusy(true)
+    try { const r = await api.post('/api/hr/plan/apply'); toast(`Plan aplicado a ${r.agents_updated} agentes`, 'ok'); onApplied() }
+    catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <div className="card" style={{ background: 'linear-gradient(135deg, rgba(139,92,246,.18), rgba(18,26,54,.8) 55%)' }}>
+      <div className="row between wrap">
+        <div><h3>🧭 Plan recomendado de modelos</h3>
+          <p className="card-sub">Más esfuerzo donde un error sale caro (Finanzas, Legal, Seguridad, Programación) y modelos económicos en el resto. Proveedores mezclados en cada departamento para que no piensen todos igual.</p></div>
+        <button className="btn primary" disabled={busy} onClick={apply}>{busy ? 'Aplicando…' : 'Aplicar plan'}</button>
+      </div>
+      {plan.missing_keys.length > 0 && (
+        <div className="small mt" style={{ padding: 10, borderRadius: 10, background: 'rgba(251,191,36,.1)', border: '1px solid rgba(251,191,36,.35)' }}>
+          🔑 Faltan claves de: {plan.missing_keys.map((p) => plan.labels[p] || p).join(', ')}. Mientras falten, esos agentes usan el modelo por defecto (Claude Haiku) y lo verás avisado en cada desafío.
+        </div>
+      )}
+      <div style={{ overflowX: 'auto' }} className="mt">
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <thead><tr className="muted" style={{ textAlign: 'left' }}>
+            <th style={{ padding: 8 }}>Departamento</th><th>Importancia</th><th>Analista</th><th>Estratega</th><th>⚡ Disruptivo</th><th>Moderador</th>
+          </tr></thead>
+          <tbody>
+            {plan.rows.map((r) => {
+              const d = bySlug[r.slug]; const imp = IMPORTANCE[r.importance]
+              return (
+                <tr key={r.slug} style={{ borderTop: '1px solid var(--line)' }} title={r.why}>
+                  <td style={{ padding: 8, whiteSpace: 'nowrap' }}>{d?.icon} {d?.name || r.slug}</td>
+                  <td><span className="tag" style={{ color: imp[1], background: imp[1] + '22' }}>{imp[0]}</span></td>
+                  <td>{r.analista}</td><td>{r.estratega}</td><td>{r.disruptivo}</td><td>{r.moderator}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
 
 function Models() {
   const toast = useToast()
   const { models, departments, reload } = useCompany()
   const { data: keys } = useApi('/api/hr/keys')
+  const { data: providers } = useApi('/api/hr/providers')
+  const { data: est, reload: reloadEst } = useApi('/api/hr/estimate')
   const [edit, setEdit] = useState(null)
-  const usage = (id) => departments.reduce((n, d) => n + d.agents.filter((a) => a.model_id === id).length, 0)
+  const usage = (id) => departments.reduce((n, d) => n + d.agents.filter((a) => a.model_id === id).length, 0) + departments.filter((d) => d.moderator_model_id === id).length
+  const baseUrl = (p) => providers?.find((x) => x.key === p)?.base_url || ''
 
   async function save() {
     const body = { ...edit, price_in: Number(edit.price_in), price_out: Number(edit.price_out), max_tokens: Number(edit.max_tokens),
@@ -321,37 +400,69 @@ function Models() {
     try {
       if (edit.id) await api.put(`/api/hr/models/${edit.id}`, body)
       else await api.post('/api/hr/models', body)
-      setEdit(null); reload(); toast('Modelo guardado', 'ok')
+      setEdit(null); reload(); reloadEst(); toast('Modelo guardado', 'ok')
     } catch (e) { toast(e.message, 'error') }
   }
   async function applyAll(m) {
     if (!window.confirm(`¿Asignar ${m.label} a todos los agentes?`)) return
-    const r = await api.post(`/api/hr/apply-model-to-all?model_id=${m.id}`); reload(); toast(`${r.updated} agentes actualizados`, 'ok')
+    const r = await api.post(`/api/hr/apply-model-to-all?model_id=${m.id}`); reload(); reloadEst(); toast(`${r.updated} agentes actualizados`, 'ok')
   }
   const set = (k) => (e) => setEdit({ ...edit, [k]: e?.target ? e.target.value : e })
+  const estByDept = Object.fromEntries((est?.departments || []).map((d) => [d.department_id, d.cost]))
+  const maxEst = Math.max(0.0001, ...Object.values(estByDept))
+  const groups = ['potente', 'equilibrado', 'economico', '']
 
   return (
     <div className="stack">
+      <PlanCard onApplied={() => { reload(); reloadEst() }} />
+
+      <div className="card">
+        <h3>💸 Coste estimado de un desafío por departamento</h3>
+        <p className="card-sub">Con la configuración actual: 3 propuestas, {`debate`} y moderación. Si un agente cae al modelo por defecto por falta de clave, costará menos.</p>
+        <div className="stack mt" style={{ gap: 8 }}>
+          {departments.map((d) => (
+            <div key={d.id} className="row">
+              <span style={{ width: 170 }} className="small ellipsis">{d.icon} {d.name}</span>
+              <div className="grow"><div className="bar" style={{ height: 10 }}><div style={{ width: `${(estByDept[d.id] || 0) / maxEst * 100}%`, background: d.color }} /></div></div>
+              <b className="small" style={{ width: 70, textAlign: 'right' }}>{usd(estByDept[d.id] || 0, 3)}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="row between wrap">
-        <p className="muted small">Precios en dólares por millón de tokens. Se usan para calcular el gasto de cada análisis.</p>
-        <button className="btn primary" onClick={() => setEdit({ label: '', provider: 'anthropic', model_name: '', base_url: '', price_in: 0, price_out: 0, max_tokens: 1800, default_key_id: null, active: true })}>
+        <p className="muted small">Precios en dólares por millón de tokens (entrada / salida). Se usan para calcular el gasto real.</p>
+        <button className="btn primary" onClick={() => setEdit({ label: '', provider: 'openai', model_name: '', base_url: '', price_in: 0, price_out: 0, max_tokens: 3000, reasoning_effort: 'low', tier: 'economico', default_key_id: null, active: true })}>
           <Plus size={17} /> Añadir modelo
         </button>
       </div>
-      <div className="grid g3">
-        {models.map((m) => (
-          <div key={m.id} className="card" style={{ opacity: m.active ? 1 : .55 }}>
-            <div className="row between"><h3>🧠 {m.label}</h3><button className="btn sm icon-btn" onClick={() => setEdit(m)}><Pencil size={14} /></button></div>
-            <div className="small muted" style={{ marginTop: 4 }}>{PROVIDER_LABEL[m.provider]} · <code>{m.model_name}</code></div>
-            <div className="row mt" style={{ gap: 18 }}>
-              <div><div className="small faint">Entrada</div><b>{usd(m.price_in)}</b></div>
-              <div><div className="small faint">Salida</div><b>{usd(m.price_out)}</b></div>
-              <div><div className="small faint">Agentes</div><b>{usage(m.id)}</b></div>
+      {groups.map((g) => {
+        const list = models.filter((m) => (m.tier || '') === g)
+        if (!list.length) return null
+        return (
+          <div key={g || 'otros'}>
+            <div className="label" style={{ marginBottom: 10 }}>{g ? `${TIER[g][0]}` : 'Otros'}</div>
+            <div className="grid g3">
+              {list.map((m) => (
+                <div key={m.id} className="card" style={{ opacity: m.active ? 1 : .55, borderTop: `3px solid ${PROVIDER_COLOR[m.provider] || '#888'}` }}>
+                  <div className="row between"><h3>{m.label}</h3><button className="btn sm icon-btn" onClick={() => setEdit(m)}><Pencil size={14} /></button></div>
+                  <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+                    <ProviderTag provider={m.provider} />
+                    {m.reasoning_effort && <span className="tag" style={{ background: 'rgba(148,163,255,.12)' }}>esfuerzo {EFFORT_LABEL[m.reasoning_effort]}</span>}
+                  </div>
+                  <div className="small faint" style={{ marginTop: 6 }}><code>{m.model_name}</code></div>
+                  <div className="row mt" style={{ gap: 18 }}>
+                    <div><div className="small faint">Entrada</div><b>{usd(m.price_in)}</b></div>
+                    <div><div className="small faint">Salida</div><b>{usd(m.price_out)}</b></div>
+                    <div><div className="small faint">En uso</div><b>{usage(m.id)}</b></div>
+                  </div>
+                  <button className="btn sm mt" onClick={() => applyAll(m)}>Asignar a todos los agentes</button>
+                </div>
+              ))}
             </div>
-            <button className="btn sm mt" onClick={() => applyAll(m)}>Asignar a todos los agentes</button>
           </div>
-        ))}
-      </div>
+        )
+      })}
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Editar modelo' : 'Nuevo modelo'}>
         {edit && (
           <div className="stack">
@@ -359,23 +470,34 @@ function Models() {
               <Field label="Nombre visible"><input className="input" value={edit.label} onChange={set('label')} /></Field>
               <Field label="Proveedor">
                 <select className="select" value={edit.provider} onChange={set('provider')}>
-                  {Object.entries(PROVIDER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  {Object.entries(PROVIDER_LABEL).filter(([k]) => k !== 'github').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </Field>
-              <Field label="ID del modelo"><input className="input" value={edit.model_name} onChange={set('model_name')} placeholder="claude-haiku-5-5" /></Field>
-              <Field label="Máx. tokens de respuesta"><input className="input" type="number" value={edit.max_tokens} onChange={set('max_tokens')} /></Field>
+              <Field label="ID del modelo"><input className="input" value={edit.model_name} onChange={set('model_name')} placeholder="gpt-6-luna, gemini-3.8-flash…" /></Field>
+              <Field label="Máx. tokens de respuesta" hint="Los modelos que razonan gastan parte en pensar: deja margen (3000-4000).">
+                <input className="input" type="number" value={edit.max_tokens} onChange={set('max_tokens')} /></Field>
               <Field label="$ / millón (entrada)"><input className="input" type="number" step="0.01" value={edit.price_in} onChange={set('price_in')} /></Field>
               <Field label="$ / millón (salida)"><input className="input" type="number" step="0.01" value={edit.price_out} onChange={set('price_out')} /></Field>
+              <Field label="Esfuerzo de razonamiento" hint="Más esfuerzo = respuestas más pensadas y más caras. No aplica a Claude.">
+                <select className="select" value={edit.reasoning_effort || ''} onChange={set('reasoning_effort')}>
+                  {Object.entries(EFFORT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </Field>
+              <Field label="Nivel">
+                <select className="select" value={edit.tier || ''} onChange={set('tier')}>
+                  <option value="">—</option>{Object.entries(TIER).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}
+                </select>
+              </Field>
             </div>
-            {edit.provider === 'openai_compatible' && (
-              <Field label="URL base" hint="OpenAI, DeepSeek, Groq, OpenRouter, Ollama local…">
-                <input className="input" value={edit.base_url} onChange={set('base_url')} placeholder="https://api.openai.com/v1" />
+            {!['anthropic', 'simulacion'].includes(edit.provider) && (
+              <Field label="URL base" hint={edit.provider === 'openai_compatible' ? 'Groq, OpenRouter, Mistral, Ollama local…' : 'Vacío = la oficial del proveedor'}>
+                <input className="input" value={edit.base_url} onChange={set('base_url')} placeholder={baseUrl(edit.provider) || 'https://…/v1'} />
               </Field>
             )}
             <Field label="Clave por defecto">
               <select className="select" value={edit.default_key_id || ''} onChange={set('default_key_id')}>
-                <option value="">Automática (primera del proveedor)</option>
-                {(keys || []).map((k) => <option key={k.id} value={k.id}>{k.name} ({k.masked})</option>)}
+                <option value="">Automática (primera de ese proveedor)</option>
+                {(keys || []).filter((k) => k.provider === edit.provider).map((k) => <option key={k.id} value={k.id}>{k.name} ({k.masked})</option>)}
               </select>
             </Field>
             <div className="row"><Switch on={edit.active} onChange={set('active')} /> Activo</div>
@@ -393,6 +515,15 @@ function Models() {
 }
 
 /* ------------------------------------------------------------------ claves */
+const KEY_HELP = {
+  anthropic: 'console.anthropic.com → API Keys',
+  openai: 'platform.openai.com → API keys',
+  google: 'aistudio.google.com → Get API key',
+  deepseek: 'platform.deepseek.com → API keys',
+  openai_compatible: 'La del proveedor que uses',
+  github: 'github.com → Settings → Developer settings → Fine-grained token, solo lectura de "Contents" y "Metadata"',
+}
+
 function Keys() {
   const toast = useToast()
   const { data, reload } = useApi('/api/hr/keys')
@@ -401,13 +532,13 @@ function Keys() {
 
   async function add(e) {
     e.preventDefault()
-    try { await api.post('/api/hr/keys', f); setF({ name: '', provider: 'anthropic', value: '' }); reload(); toast('Clave guardada cifrada', 'ok') }
+    try { await api.post('/api/hr/keys', f); setF({ name: '', provider: f.provider, value: '' }); reload(); toast('Clave guardada cifrada', 'ok') }
     catch (err) { toast(err.message, 'error') }
   }
   async function test(k) {
     setTesting(k.id)
     try {
-      const base = k.provider === 'anthropic' ? '' : window.prompt('URL base del proveedor (https://…/v1)') || ''
+      const base = k.provider === 'openai_compatible' ? window.prompt('URL base del proveedor (https://…/v1)') || '' : ''
       const r = await api.post(`/api/hr/keys/${k.id}/test?base_url=${encodeURIComponent(base)}`)
       toast(r.ok ? `✅ ${r.detail}` : `❌ ${r.detail}`, r.ok ? 'ok' : 'error')
     } catch (e) { toast(e.message, 'error') } finally { setTesting(null) }
@@ -418,25 +549,25 @@ function Keys() {
       <form className="card stack" onSubmit={add}>
         <h3><ShieldCheck size={18} color="#4ade80" /> Añadir clave</h3>
         <p className="card-sub">Se guarda cifrada en el servidor. Nunca se vuelve a mostrar y los agentes no tienen acceso a esta sección.</p>
-        <Field label="Nombre"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Anthropic principal" /></Field>
-        <Field label="Proveedor">
+        <Field label="Proveedor" hint={`Dónde conseguirla: ${KEY_HELP[f.provider]}`}>
           <select className="select" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })}>
-            <option value="anthropic">Anthropic (Claude)</option><option value="openai_compatible">Compatible con OpenAI</option>
+            {Object.entries(PROVIDER_LABEL).filter(([k]) => k !== 'simulacion').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
-        <Field label="Clave"><input className="input" type="password" autoComplete="off" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} placeholder="sk-ant-…" /></Field>
+        <Field label="Nombre"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={`${PROVIDER_LABEL[f.provider]} principal`} /></Field>
+        <Field label="Clave"><input className="input" type="password" autoComplete="off" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} placeholder="sk-…" /></Field>
         <button className="btn primary" disabled={!f.name || f.value.length < 8}><KeyRound size={16} /> Guardar en la bóveda</button>
       </form>
       <div className="card">
         <h3>🔐 Bóveda</h3>
-        {!data ? <Loading /> : data.length === 0 ? <Empty emoji="🗝️" title="Sin claves">Añade una clave de Anthropic para que los agentes piensen de verdad.</Empty> : (
+        {!data ? <Loading /> : data.length === 0 ? <Empty emoji="🗝️" title="Sin claves">Añade al menos una clave de Anthropic para que los agentes piensen de verdad.</Empty> : (
           <div className="stack mt">
             {data.map((k) => (
               <div key={k.id} className="row" style={{ padding: 12, borderRadius: 12, background: 'rgba(148,163,255,.05)' }}>
-                <KeyRound size={20} color="#fbbf24" />
+                <KeyRound size={20} color={PROVIDER_COLOR[k.provider] || '#fbbf24'} />
                 <div className="grow">
                   <b>{k.name}</b>
-                  <div className="small muted">{k.provider === 'anthropic' ? 'Anthropic' : 'Compatible con OpenAI'} · <code>{k.masked}</code> · {k.agents} agente(s) asignados</div>
+                  <div className="small muted row wrap" style={{ gap: 6 }}><ProviderTag provider={k.provider} /> <code>{k.masked}</code> {k.provider !== 'github' && `· ${k.agents} agente(s) con esta clave fija`}</div>
                 </div>
                 <button className="btn sm" onClick={() => test(k)} disabled={testing === k.id}>{testing === k.id ? 'Probando…' : 'Probar'}</button>
                 <button className="btn sm danger icon-btn" onClick={async () => {

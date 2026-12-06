@@ -8,7 +8,10 @@ services:
     env_file: .env
     environment:
       MIEMPRESA_COMMIT: ${MIEMPRESA_COMMIT:-}
-    volumes: [miempresa-data:/data]
+    volumes:
+      - miempresa-data:/data
+      # Carpeta del servidor con proyectos para analizar (SOLO LECTURA). Ver MIEMPRESA_PROYECTOS en .env
+      - ${MIEMPRESA_PROYECTOS:-./proyectos-locales}:/proyectos:ro
     ports: ["127.0.0.1:${MIEMPRESA_PORT:-8750}:8750"]
     read_only: true
     tmpfs: [/tmp]
@@ -28,7 +31,9 @@ services:
     command: ["python", "-m", "app.worker"]
     # Al actualizar, deja terminar los análisis en curso antes de parar (si no, se relanzan solos al volver).
     stop_grace_period: 10m
-    volumes: [miempresa-data:/data]
+    volumes:
+      - miempresa-data:/data
+      - ${MIEMPRESA_PROYECTOS:-./proyectos-locales}:/proyectos:ro
     read_only: true
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]

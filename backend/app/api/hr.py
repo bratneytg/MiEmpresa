@@ -12,7 +12,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..llm import ANTHROPIC_VERSION
+from ..llm import ANTHROPIC_VERSION, KEY_PROVIDERS
+from ..llm import PROVIDERS as LLM_PROVIDERS
+from .. import plans
 from ..models import (
     Agent,
     ApiKey,
@@ -30,7 +32,8 @@ from .deps import current_user
 
 router = APIRouter(prefix="/api/hr", tags=["rrhh"], dependencies=[Depends(current_user)])
 
-PROVIDERS = {"anthropic", "openai_compatible", "simulacion"}
+PROVIDERS = set(LLM_PROVIDERS)
+EFFORTS = {"", "minimal", "low", "medium", "high"}
 
 
 class DepartmentIn(BaseModel):
@@ -39,6 +42,8 @@ class DepartmentIn(BaseModel):
     icon: str = Field(default="🏢", max_length=16)
     color: str = Field(default="#6366f1", max_length=16)
     mission: str = Field(default="", max_length=2000)
+    importance: str = Field(default="media", pattern="^(alta|media|baja)$")
+    moderator_model_id: int | None = None
     active: bool = True
     sort_order: int = 0
     create_default_agents: bool = True
@@ -66,6 +71,8 @@ class ModelIn(BaseModel):
     price_in: float = Field(default=0, ge=0)
     price_out: float = Field(default=0, ge=0)
     max_tokens: int = Field(default=1500, ge=200, le=32000)
+    reasoning_effort: str = ""
+    tier: str = Field(default="", max_length=15)
     default_key_id: int | None = None
     active: bool = True
 
@@ -117,6 +124,7 @@ def create_department(body: DepartmentIn, db: Session = Depends(get_db)):
         raise HTTPException(409, "Ya existe un departamento con ese identificador")
     s = db.scalar(select(HRSettings).limit(1))
     d = Department(slug=slug, name=body.name, icon=body.icon, color=body.color, mission=body.mission,
+                   importance=body.importance, moderator_model_id=body.moderator_model_id,
                    active=body.active, sort_order=body.sort_order)
     db.add(d)
     db.flush()
@@ -138,8 +146,11 @@ def update_department(did: int, body: DepartmentIn, db: Session = Depends(get_db
     d = db.get(Department, did)
     if d is None:
         raise HTTPException(404, "Departamento no encontrado")
+    if body.moderator_model_id and db.get(ModelConfig, body.moderator_model_id) is None:
+        raise HTTPException(400, "Modelo no válido")
     d.name, d.icon, d.color, d.mission, d.active, d.sort_order = (body.name, body.icon, body.color, body.mission,
                                                                   body.active, body.sort_order)
+    d.importance, d.moderator_model_id = body.importance, body.moderator_model_id
     db.commit()
     return serial.department(d)
 
@@ -208,6 +219,8 @@ def models(db: Session = Depends(get_db)):
 def _validate_model(db: Session, body: ModelIn) -> None:
     if body.provider not in PROVIDERS:
         raise HTTPException(400, "Proveedor no válido")
+    if body.reasoning_effort not in EFFORTS:
+        raise HTTPException(400, "Esfuerzo no válido")
     if body.provider == "openai_compatible" and not body.base_url.startswith("https://") \
             and not body.base_url.startswith("http://localhost") and not body.base_url.startswith("http://127.0.0.1"):
         raise HTTPException(400, "La URL base debe usar https (o localhost)")
@@ -259,7 +272,7 @@ def keys(db: Session = Depends(get_db)):
 
 @router.post("/keys", status_code=201)
 def create_key(body: KeyIn, db: Session = Depends(get_db)):
-    if body.provider not in PROVIDERS - {"simulacion"}:
+    if body.provider not in KEY_PROVIDERS:
         raise HTTPException(400, "Proveedor no válido")
     value = body.value.strip()
     k = ApiKey(name=body.name, provider=body.provider, encrypted_value=encrypt_secret(value), last4=value[-4:])
@@ -291,14 +304,49 @@ async def test_key(kid: int, base_url: str = "", db: Session = Depends(get_db)):
         if k.provider == "anthropic":
             r = await c.get("https://api.anthropic.com/v1/models",
                             headers={"x-api-key": value, "anthropic-version": ANTHROPIC_VERSION})
+        elif k.provider == "github":
+            r = await c.get("https://api.github.com/user", headers={"authorization": f"Bearer {value}",
+                                                                    "accept": "application/vnd.github+json"})
+            if r.status_code == 200:
+                return {"ok": True, "detail": f"Token válido (usuario {r.json().get('login')})"}
         else:
-            if not base_url.startswith("https://"):
+            base = base_url or LLM_PROVIDERS.get(k.provider, {}).get("base_url", "")
+            if not base.startswith("https://"):
                 return {"ok": False, "detail": "Indica la URL base https del proveedor para probarla"}
-            r = await c.get(base_url.rstrip("/") + "/models", headers={"authorization": f"Bearer {value}"})
+            r = await c.get(base.rstrip("/") + "/models", headers={"authorization": f"Bearer {value}"})
     if r.status_code == 200:
-        ids = [m.get("id") for m in r.json().get("data", [])][:20]
+        data = r.json().get("data", [])
+        ids = [m.get("id") for m in data][:30]
         return {"ok": True, "detail": "Clave válida", "models": ids}
     return {"ok": False, "detail": f"El proveedor respondió {r.status_code}"}
+
+
+@router.get("/providers")
+def providers():
+    return [{"key": k, "label": v["label"], "base_url": v["base_url"]} for k, v in LLM_PROVIDERS.items()] + \
+        [{"key": "github", "label": "GitHub (lectura de repos)", "base_url": "", "key_only": True}]
+
+
+# ------------------------------------------------------------ plan de modelos
+@router.get("/plan")
+def get_plan(db: Session = Depends(get_db)):
+    have = {k.provider for k in db.scalars(select(ApiKey))}
+    catalog = [{"key": k, "label": v[0], "provider": v[1], "model_name": v[2], "price_in": v[3], "price_out": v[4],
+                "reasoning_effort": v[6], "tier": v[7]} for k, v in plans.CATALOG.items()]
+    needed = sorted({v[1] for v in plans.CATALOG.values()})
+    return {"rows": plans.plan_preview(), "catalog": catalog,
+            "missing_keys": [p for p in needed if p not in have],
+            "labels": {k: v["label"] for k, v in LLM_PROVIDERS.items()}}
+
+
+@router.post("/plan/apply")
+def apply_plan(db: Session = Depends(get_db)):
+    return plans.apply_plan(db)
+
+
+@router.get("/estimate")
+def estimate(db: Session = Depends(get_db)):
+    return plans.estimate(db)
 
 
 # ----------------------------------------------------------------- ajustes
