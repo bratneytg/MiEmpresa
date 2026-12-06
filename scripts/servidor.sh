@@ -170,7 +170,9 @@ estado() {
     0) ok "Publicada en $(direccion)" ;;
     3) aviso "El ${TS_PUERTO} apunta a MiEmpresa pero solo dentro de Tailscale (no Funnel)" ;;
     2) aviso "No se pudo leer la configuración de Tailscale" ;;
-    *) alerta "No está publicada en el ${TS_PUERTO}. Hazlo con: bash scripts/servidor.sh publicar" ;;
+    *) alerta "No está publicada en el ${TS_PUERTO}. Hazlo con: bash scripts/servidor.sh publicar"
+       echo "     Ahora mismo el ${TS_PUERTO} de Tailscale tiene:"
+       tailscale serve status 2>/dev/null | grep -A1 ":${TS_PUERTO} " | sed 's/^/       /' || true ;;
   esac
   if crontab -l 2>/dev/null | grep -qF "${DIR}/scripts/servidor.sh actualizar"; then ok "Actualizaciones automáticas: activadas (cada 10 min)"
   else aviso "Actualizaciones automáticas: desactivadas (bash scripts/servidor.sh actualizaciones)"; fi
