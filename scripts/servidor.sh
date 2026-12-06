@@ -73,6 +73,8 @@ usuario() { docker compose exec api python -m app.cli crear-usuario; }
 publicar() {
   sudo tailscale funnel --bg --https="${TS_PUERTO}" "http://127.0.0.1:$(puerto)"
   ok "Publicado en $(direccion)"
+  rm -f /tmp/miempresa-aviso-funnel
+  echo "$(date -Is) Publicada en el ${TS_PUERTO} de Tailscale Funnel" >> "$LOG"
 }
 
 # Comprueba que el 8443 del Funnel sigue apuntando a MiEmpresa (otro script podría haberlo cambiado).
@@ -178,7 +180,22 @@ estado() {
   else aviso "Actualizaciones automáticas: desactivadas (bash scripts/servidor.sh actualizaciones)"; fi
   git fetch -q origin 2>/dev/null || true
   [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{u}' 2>/dev/null || git rev-parse HEAD)" ] || aviso "Hay una versión más nueva en GitHub (se instalará sola en menos de 10 min)"
-  [ -f "$LOG" ] && grep -q ALERTA "$LOG" && { echo "Últimas alertas del registro:"; grep ALERTA "$LOG" | tail -n 3; } || true
+  # Solo alertas de la última hora (las antiguas ya pueden estar resueltas)
+  if [ -f "$LOG" ]; then
+    local recientes
+    recientes="$(LIMITE="$(date -u -d '1 hour ago' +%s)" python3 -c '
+import os, sys, datetime
+lim = int(os.environ["LIMITE"])
+for l in open(sys.argv[1], errors="ignore"):
+    if "ALERTA" not in l: continue
+    try:
+        t = datetime.datetime.fromisoformat(l.split(" ", 1)[0]).timestamp()
+    except ValueError:
+        continue
+    if t >= lim: print(l.rstrip())
+' "$LOG" | tail -n 3)"
+    if [ -n "$recientes" ]; then echo "Alertas de la última hora:"; echo "$recientes"; fi
+  fi
 }
 
 logs() { docker compose logs --tail "${1:-80}" api worker; }
