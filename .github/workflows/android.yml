@@ -17,7 +17,7 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
-      - uses: android-actions/setup-android@v3
+      # El runner ubuntu-latest ya trae el SDK de Android (ANDROID_HOME).
 
       - name: Compilar la web y sincronizar con Android
         working-directory: frontend
