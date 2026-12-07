@@ -32,6 +32,8 @@ from .models import (
 )
 from .security import decrypt_secret
 
+# Mínimo de tokens de respuesta por etapa (una propuesta en markdown + JSON ocupa bastante)
+MIN_TOKENS = {"enrutado": 400, "propuesta": 3500, "debate": 1800, "moderacion": 3000}
 CRITERIA = ["viabilidad", "coste", "impacto", "riesgo", "originalidad"]
 PEER_WEIGHT = 0.5  # peso de la votación entre agentes frente a la nota del moderador
 
@@ -132,15 +134,22 @@ class Run:
                    temperature: float | None, simulate, department_id=None, agent_id=None) -> dict:
         """Llama al modelo, contabiliza coste y devuelve el JSON. Reintenta una vez si el JSON es inválido."""
         last_error: Exception | None = None
+        max_tokens = max(spec.max_tokens or 0, MIN_TOKENS.get(stage, 1500))
         for attempt in range(2):
-            prompt = user if attempt == 0 else user + "\n\nIMPORTANTE: tu respuesta anterior no era JSON válido. Responde SOLO con el objeto JSON."
+            prompt = user
+            if attempt == 1:
+                prompt += ("\n\nIMPORTANTE: tu respuesta anterior se cortó por larga. Sé más breve (máx. 300 palabras en "
+                           "los textos) y responde SOLO con el objeto JSON completo." if truncated else
+                           "\n\nIMPORTANTE: tu respuesta anterior no era JSON válido. Responde SOLO con el objeto JSON.")
             ok = True
             try:
-                res = await complete(spec, key, system, prompt, temperature=temperature, simulate=simulate)
+                res = await complete(spec, key, system, prompt, temperature=temperature, simulate=simulate,
+                                     max_tokens=max_tokens)
             except LLMError:
                 self._record(stage, spec, 0, 0, department_id, agent_id, ok=False)
                 raise
             cost = spec.cost(res.tokens_in, res.tokens_out)
+            truncated = res.truncated
             try:
                 data = extract_json(res.text)
             except (ValueError, Exception) as exc:  # noqa: BLE001
@@ -149,6 +158,8 @@ class Run:
             self._record(stage, spec, res.tokens_in, res.tokens_out, department_id, agent_id, ok=ok, cost=cost)
             if data is not None:
                 return data
+            if truncated:
+                max_tokens = min(max_tokens * 2, 8000)
         raise EngineError(f"Respuesta no válida del modelo ({last_error})")
 
     def _record(self, stage, spec, tin, tout, department_id, agent_id, ok=True, cost=0.0):
@@ -318,7 +329,7 @@ FICHAS DE LOS PROYECTOS IMPLICADOS (generadas leyendo su código; úsalas como h
                     + (f"Caminos ya propuestos por tus compañeros (NO los repitas; propone un camino claramente distinto):\n{prev}\n\n" if prev else "")
                     + "Propón TU camino para resolver el desafío. Devuelve exactamente este JSON:\n"
                     '{"titulo": "nombre corto del camino", "resumen": "2-3 frases", '
-                    '"propuesta": "explicación detallada en markdown con pasos y cifras", '
+                    '"propuesta": "explicación en markdown con pasos y cifras (máx. 350 palabras)", '
                     '"pros": ["..."], "contras": ["..."], "riesgos": ["..."], "confianza": 0-100, '
                     '"solicitudes": [{"departamento": "slug", "pregunta": "...", "motivo": "...", "prioridad": "alta|media|baja"}]}')
             try:

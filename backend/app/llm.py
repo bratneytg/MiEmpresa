@@ -37,6 +37,7 @@ class LLMResult:
     text: str
     tokens_in: int
     tokens_out: int
+    truncated: bool = False  # el modelo se quedó sin tokens de respuesta
 
 
 @dataclass
@@ -109,7 +110,7 @@ async def _anthropic(spec: ModelSpec, key: str, system: str, user: str, temperat
     usage = data.get("usage", {})
     tin = (usage.get("input_tokens", 0) + usage.get("cache_creation_input_tokens", 0)
            + usage.get("cache_read_input_tokens", 0))
-    return LLMResult(text, tin, usage.get("output_tokens", 0))
+    return LLMResult(text, tin, usage.get("output_tokens", 0), data.get("stop_reason") == "max_tokens")
 
 
 async def _openai_compatible(spec: ModelSpec, key: str | None, system: str, user: str,
@@ -153,14 +154,16 @@ async def _openai_compatible(spec: ModelSpec, key: str | None, system: str, user
     if resp.status_code >= 400:
         raise LLMError(f"{PROVIDERS.get(spec.provider, {}).get('label', spec.provider)} {resp.status_code}: {_short(resp.text)}")
     data = resp.json()
-    text = data["choices"][0]["message"].get("content") or ""
+    choice = data["choices"][0]
+    text = choice["message"].get("content") or ""
     usage = data.get("usage", {})
-    return LLMResult(text, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+    return LLMResult(text, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
+                     choice.get("finish_reason") == "length")
 
 
 async def complete(spec: ModelSpec, key: str | None, system: str, user: str, *, temperature: float | None,
-                   simulate: Callable[[], dict]) -> LLMResult:
-    max_tokens = spec.max_tokens or 1500
+                   simulate: Callable[[], dict], max_tokens: int | None = None) -> LLMResult:
+    max_tokens = max_tokens or spec.max_tokens or 1500
     if spec.provider == "simulacion":
         await asyncio.sleep(random.uniform(0.4, 1.4))
         text = json.dumps(simulate(), ensure_ascii=False)
@@ -203,7 +206,54 @@ def extract_json(text: str) -> dict:
             depth -= 1
             if depth == 0:
                 return json.loads(text[start:i + 1])
+    repaired = repair_truncated_json(text[start:])
+    if repaired is not None:
+        return repaired
     raise ValueError("JSON incompleto en la respuesta")
+
+
+def repair_truncated_json(text: str) -> dict | None:
+    """Rescata un JSON cortado a medias (el modelo se quedó sin tokens): se queda con todo lo completo
+    hasta el último elemento terminado y cierra comillas, listas y llaves."""
+    stack: list[str] = []
+    in_str = esc = False
+    cuts: list[tuple[int, str]] = []  # (posición, cierres necesarios) en puntos seguros para cortar
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+            cuts.append((i + 1, "".join(reversed(stack))))
+        elif ch == ",":
+            cuts.append((i, "".join(reversed(stack))))
+    # Si se cortó dentro de un texto, cerrarlo también es una opción (conserva casi todo el contenido)
+    if in_str:
+        tail = text + '"' + "".join(reversed(stack))
+        try:
+            data = json.loads(tail)
+            if isinstance(data, dict):
+                return data
+        except json.JSONDecodeError:
+            pass
+    for pos, closers in reversed(cuts):
+        try:
+            data = json.loads(text[:pos] + closers)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
 
 
 def _short(s: str, n: int = 300) -> str:

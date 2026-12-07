@@ -185,3 +185,11 @@ def test_plan_and_local_project(tmp_path, monkeypatch):
         assert "Rastreador de ofertas" in p.knowledge and "abcdef123456" not in p.knowledge
         assert "SECRETO" not in p.knowledge and ".env" not in p.file_tree
         assert "src/app.js" in p.file_tree
+
+
+def test_truncated_json_is_repaired():
+    from app.llm import extract_json
+
+    cut = '{"titulo": "Plan", "pros": ["a", "b"], "propuesta": "## Pasos\\n1. hacer \\"algo\\" y lue'
+    data = extract_json(cut)
+    assert data["titulo"] == "Plan" and data["pros"] == ["a", "b"] and data["propuesta"].startswith("## Pasos")
