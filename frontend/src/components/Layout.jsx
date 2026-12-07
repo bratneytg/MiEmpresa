@@ -1,5 +1,5 @@
-import { Building2, Coins, FolderKanban, Plus, Settings, Swords, Users } from 'lucide-react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { Building2, Coins, FolderKanban, Inbox, Plus, Settings, Swords, Users } from 'lucide-react'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { session } from '../lib/auth'
 import { useCompany } from '../lib/store'
 
@@ -37,7 +37,16 @@ export default function Layout() {
         </div>
       </aside>
       <main className="main">
-        <div className="mobile-top"><img src="./icon.svg" alt="" /><b>MiEmpresa</b></div>
+        <div className="mobile-top">
+          <img src="./icon.svg" alt="" /><b>MiEmpresa</b>
+          <div className="right">
+            <NavLink to="/proyectos" className={({ isActive }) => `btn sm icon-btn ${isActive ? 'primary' : ''}`} title="Proyectos"><FolderKanban size={17} /></NavLink>
+            <NavLink to="/costes" className={({ isActive }) => `btn sm icon-btn ${isActive ? 'primary' : ''}`} title="Costes"><Coins size={17} /></NavLink>
+            <Link to="/rrhh?tab=solicitudes" className="btn sm icon-btn" title="Solicitudes" style={{ position: 'relative' }}>
+              <Inbox size={17} />{pending > 0 && <span className="nav-badge" style={{ position: 'absolute', top: -6, right: -6, padding: '0 5px' }}>{pending}</span>}
+            </Link>
+          </div>
+        </div>
         <Outlet />
       </main>
       <nav className="bottom-nav">

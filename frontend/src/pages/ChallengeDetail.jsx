@@ -8,7 +8,7 @@ import {
 } from 'recharts'
 import Avatar from '../components/Avatar'
 import RoundTable from '../components/RoundTable'
-import { Empty, Loading, Md, Ring, StatusBadge, useToast } from '../components/ui'
+import { Empty, Loading, Md, Ring, StatusBadge, useIsMobile, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { ARCHETYPE, CRITERIA_LABEL, PRIORITY, STAGES, STATUS, ago, num, usd } from '../lib/format'
 import { useApi, useCompany } from '../lib/store'
@@ -24,6 +24,7 @@ export default function ChallengeDetail() {
   const live = (d) => !d || ['queued', 'running'].includes(d.status)
   const { data: c, error, reload } = useApi(`/api/challenges/${id}`, { poll: 2000, pollWhile: live })
   const [tab, setTab] = useState(0)
+  const isMobile = useIsMobile()
   const wasLive = useRef(false)
 
   useEffect(() => {
@@ -56,15 +57,15 @@ export default function ChallengeDetail() {
 
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="kpi-glow" style={{ background: STATUS[c.status]?.color, position: 'absolute', width: 260, height: 260, right: -80, top: -120, filter: 'blur(70px)', opacity: .35, borderRadius: '50%' }} />
-        <div className="row wrap" style={{ alignItems: 'flex-start', gap: 18 }}>
-          <Ring value={c.status === 'done' ? 1 : c.progress} size={92} stroke={8} color={STATUS[c.status]?.color} />
-          <div className="grow" style={{ minWidth: 220 }}>
+        <div className="row wrap" style={{ alignItems: 'flex-start', gap: isMobile ? 12 : 18 }}>
+          <Ring value={c.status === 'done' ? 1 : c.progress} size={isMobile ? 60 : 92} stroke={isMobile ? 6 : 8} color={STATUS[c.status]?.color} />
+          <div className="grow" style={{ minWidth: isMobile ? 0 : 220, flexBasis: isMobile ? 'calc(100% - 80px)' : undefined }}>
             <div className="row wrap" style={{ gap: 8 }}>
               <StatusBadge status={c.status} />
               {c.simulation && <span className="tag" style={{ background: 'rgba(148,163,255,.15)' }}>simulación</span>}
               {c.origin_request_id && <span className="tag" style={{ background: 'rgba(251,191,36,.18)', color: '#fbbf24' }}>consulta interdepartamental</span>}
             </div>
-            <h1 style={{ fontSize: 'clamp(20px, 2.6vw, 28px)', marginTop: 8 }}>{c.title}</h1>
+            <h1 style={{ fontSize: isMobile ? 18 : 'clamp(20px, 2.6vw, 28px)', marginTop: 8, lineHeight: 1.25 }}>{c.title}</h1>
             <div className="row wrap small muted" style={{ marginTop: 8, gap: 14 }}>
               <span>🕒 {ago(c.created_at)}</span>
               <span>💳 {usd(c.cost_usd)}</span>
@@ -82,7 +83,7 @@ export default function ChallengeDetail() {
           {STAGES.map((s, i) => (
             <div key={s.key} className={`pipe-step ${i < stageIdx ? 'done' : i === stageIdx && live(c) ? 'now' : ''}`}>
               <div className="bubble">{i < stageIdx ? '✓' : s.icon}</div>
-              <span>{s.label}</span>
+              <span>{isMobile && s.key === 'evaluacion' ? 'Evaluar' : s.label}</span>
             </div>
           ))}
         </div>
@@ -203,7 +204,7 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
             {running && <span className="small" style={{ color: 'var(--accent2)' }}>reunión en curso <span className="thinking"><span /><span /><span /></span></span>}
           </div>
           <RoundTable dept={dept} agents={agents} proposals={a.proposals} debate={a.debate} thinkingIds={thinkingIds} stage={a.stage} />
-          {a.debate.length > 0 && <p className="small faint" style={{ textAlign: 'center' }}>Las flechas muestran la nota (1-10) que cada agente pone a las propuestas de los demás.</p>}
+          {a.debate.length > 0 && <p className="small faint hide-mobile" style={{ textAlign: 'center' }}>Las flechas muestran la nota (1-10) que cada agente pone a las propuestas de los demás.</p>}
         </div>
         {done && <Podium proposals={sorted} color={dept.color} />}
       </div>
@@ -245,7 +246,7 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
           <div className="card">
             <h3>🕸️ Perfil de cada camino</h3>
             <p className="card-sub">Coste y riesgo: más alto = más barato / más seguro.</p>
-            <div style={{ height: 300 }}>
+            <div style={{ height: 260 }}>
               <ResponsiveContainer>
                 <RadarChart data={radarData} outerRadius="72%">
                   <PolarGrid stroke="rgba(148,163,255,.2)" />
@@ -262,7 +263,7 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
           <div className="card">
             <h3>📊 Votación</h3>
             <p className="card-sub">Nota media de los compañeros, nota del moderador y nota final.</p>
-            <div style={{ height: 300 }}>
+            <div style={{ height: 260 }}>
               <ResponsiveContainer>
                 <BarChart data={barData}>
                   <XAxis dataKey="name" tick={{ fill: '#c7d2fe' }} /><YAxis domain={[0, 10]} />

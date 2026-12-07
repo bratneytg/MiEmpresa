@@ -73,7 +73,7 @@ function Staff({ focus }) {
             <div className="grow" style={{ minWidth: 180 }}>
               <h3>{d.name} {!d.active && <span className="tag" style={{ background: 'rgba(148,163,255,.12)' }}>inactivo</span>}
                 <span className="tag" style={{ color: IMPORTANCE[d.importance || 'media'][1], background: IMPORTANCE[d.importance || 'media'][1] + '22' }}>importancia {IMPORTANCE[d.importance || 'media'][0].toLowerCase()}</span></h3>
-              <div className="small muted">{d.mission}</div>
+              <div className="small muted hide-mobile">{d.mission}</div>
             </div>
             <button className="btn sm" onClick={() => setEditAgent({ department_id: d.id, name: '', role_title: '', archetype: 'analista', profile: '', is_maverick: false, temperature: .6, model_id: null, api_key_id: null, active: true, sort_order: d.agents.length })}>
               <UserPlus size={15} /> Contratar
@@ -84,7 +84,7 @@ function Staff({ focus }) {
             {d.agents.map((a) => {
               const ar = ARCHETYPE[a.archetype] || ARCHETYPE.otro
               return (
-                <div key={a.id} className="row" style={{ padding: 12, borderRadius: 14, background: 'rgba(148,163,255,.05)', border: '1px solid var(--line)', opacity: a.active ? 1 : .5, alignItems: 'flex-start' }}>
+                <div key={a.id} className="row agent-item" style={{ padding: 12, borderRadius: 14, background: 'rgba(148,163,255,.05)', border: '1px solid var(--line)', opacity: a.active ? 1 : .5, alignItems: 'flex-start' }}>
                   <Avatar seed={a.avatar_seed} color={d.color} size={50} maverick={a.is_maverick} />
                   <div className="grow">
                     <div className="row between"><b>{a.name}</b>
@@ -333,7 +333,7 @@ const EFFORT_LABEL = { '': 'Sin indicar', minimal: 'Mínimo', low: 'Bajo', mediu
 
 export function ProviderTag({ provider }) {
   const c = PROVIDER_COLOR[provider] || '#94a3b8'
-  return <span className="tag" style={{ color: c, background: c + '22', border: `1px solid ${c}55` }}>{PROVIDER_LABEL[provider] || provider}</span>
+  return <span className="tag provider" style={{ color: c, background: c + '22', border: `1px solid ${c}55` }}>{PROVIDER_LABEL[provider] || provider}</span>
 }
 
 function PlanCard({ onApplied }) {

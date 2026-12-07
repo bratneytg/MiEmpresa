@@ -4,12 +4,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import Avatar from '../components/Avatar'
 import OrgChart from '../components/OrgChart'
-import { Empty, Loading, Ring, StatusBadge, fadeUp } from '../components/ui'
+import { Empty, Loading, Ring, StatusBadge, fadeUp, useIsMobile } from '../components/ui'
 import { ago, usd } from '../lib/format'
 import { useApi } from '../lib/store'
 
 export default function Dashboard() {
   const nav = useNavigate()
+  const isMobile = useIsMobile()
   const { data, error } = useApi('/api/overview', { poll: 5000 })
   if (error && !data) return <Empty emoji="📡" title="Sin conexión">{error}</Empty>
   if (!data) return <Loading />
@@ -53,7 +54,7 @@ export default function Dashboard() {
         <motion.div className="card" {...fadeUp} transition={{ delay: .15 }}>
           <div className="row between">
             <h3>🏢 Organigrama vivo</h3>
-            <span className="small muted">Las líneas se iluminan cuando un departamento trabaja</span>
+            <span className="small muted hide-mobile">Las líneas se iluminan cuando un departamento trabaja</span>
           </div>
           <OrgChart departments={data.departments} />
         </motion.div>
@@ -61,14 +62,14 @@ export default function Dashboard() {
         <div className="stack">
           <motion.div className="card" {...fadeUp} transition={{ delay: .2 }}>
             <div className="row">
-              <Ring value={budgetUse} size={86} color={budgetUse > .85 ? '#f87171' : budgetUse > .6 ? '#fbbf24' : '#4ade80'} />
+              <Ring value={budgetUse} size={isMobile ? 64 : 86} color={budgetUse > .85 ? '#f87171' : budgetUse > .6 ? '#fbbf24' : '#4ade80'} />
               <div className="grow">
                 <h3>💳 Gasto de este mes</h3>
-                <div style={{ fontSize: 26, fontWeight: 800, marginTop: 4 }}>{usd(data.month_cost)}</div>
+                <div style={{ fontSize: isMobile ? 22 : 26, fontWeight: 800, marginTop: 4 }}>{usd(data.month_cost)}</div>
                 <div className="small muted">de {usd(data.budget)} de presupuesto (solo consumo de API)</div>
               </div>
             </div>
-            <div style={{ height: 110, marginTop: 10 }}>
+            <div style={{ height: isMobile ? 70 : 110, marginTop: 10 }}>
               <ResponsiveContainer>
                 <AreaChart data={data.cost_series}>
                   <defs>
@@ -113,7 +114,7 @@ export default function Dashboard() {
       </div>
 
       <h2 className="mt2" style={{ fontSize: 20, marginBottom: 14 }}>Departamentos</h2>
-      <div className="grid g3">
+      <div className="grid g3 dept-grid">
         {data.departments.map((d, i) => (
           <motion.div key={d.id} className="card dept-card" {...fadeUp} transition={{ delay: .05 * i }}
             onClick={() => nav(`/rrhh?dep=${d.id}`)} style={{ opacity: d.active ? 1 : .5 }}>
@@ -125,14 +126,14 @@ export default function Dashboard() {
                 <div className="small muted">{d.analyses} análisis</div>
               </div>
             </div>
-            <p className="small muted mt" style={{ minHeight: 38 }}>{d.mission}</p>
+            <p className="small muted mt hide-mobile" style={{ minHeight: 38 }}>{d.mission}</p>
             <div className="row mt between">
               <div className="avatars">
                 {d.agents.filter((a) => a.active).map((a) => (
                   <Avatar key={a.id} seed={a.avatar_seed} color={d.color} size={38} maverick={a.is_maverick} title={`${a.name} · ${a.role_title}`} />
                 ))}
               </div>
-              <span className="small faint">{d.agents.filter((a) => a.active).map((a) => a.name).join(' · ')}</span>
+              <span className="small faint hide-mobile">{d.agents.filter((a) => a.active).map((a) => a.name).join(' · ')}</span>
             </div>
           </motion.div>
         ))}
