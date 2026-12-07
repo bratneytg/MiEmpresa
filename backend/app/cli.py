@@ -2,6 +2,7 @@
 
   python -m app.cli crear-usuario          # crea o cambia el usuario y la contraseña (pregunta de forma oculta)
   python -m app.cli cerrar-sesiones        # invalida todas las sesiones abiertas (móvil, PC, web)
+  python -m app.cli borrar-proyectos-ejemplo  # borra los proyectos de ejemplo que no conectaste a GitHub ni usaste
 """
 import getpass
 import sys
@@ -42,7 +43,27 @@ def cerrar_sesiones() -> None:
     print("Todas las sesiones cerradas.")
 
 
+def borrar_proyectos_ejemplo() -> None:
+    from .models import Challenge, Project
+    from .seed import PROJECTS
+
+    nombres = {n for n, *_ in PROJECTS}
+    with session_scope() as db:
+        usados = {i for ids in db.scalars(select(Challenge.project_ids)) for i in (ids or [])}
+        borrados, mantenidos = [], []
+        for p in db.scalars(select(Project).where(Project.name.in_(nombres))):
+            if p.repo_full_name or p.local_path or p.id in usados:
+                mantenidos.append(p.name)
+            else:
+                borrados.append(p.name)
+                db.delete(p)
+    print("Borrados:", ", ".join(borrados) or "ninguno")
+    if mantenidos:
+        print("Se mantienen (están conectados a GitHub/carpeta o usados en desafíos):", ", ".join(mantenidos))
+
+
 if __name__ == "__main__":
     init_db()
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    {"crear-usuario": crear_usuario, "cerrar-sesiones": cerrar_sesiones}.get(cmd, lambda: print(__doc__))()
+    {"crear-usuario": crear_usuario, "cerrar-sesiones": cerrar_sesiones,
+     "borrar-proyectos-ejemplo": borrar_proyectos_ejemplo}.get(cmd, lambda: print(__doc__))()

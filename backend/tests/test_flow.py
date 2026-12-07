@@ -168,7 +168,8 @@ def test_plan_and_local_project(tmp_path, monkeypatch):
         est = client.get("/api/hr/estimate", headers=h).json()
         assert all(d["cost"] > 0 for d in est["departments"])
         assert client.get("/api/projects/local-folders", headers=h).json()["folders"] == ["Ganga"]
-        ganga = next(p for p in client.get("/api/projects", headers=h).json() if p["name"] == "Ganga")
+        ganga = client.post("/api/projects", headers=h, json={"name": "Ganga"}).json()
+        ganga = next(p for p in client.get("/api/projects", headers=h).json() if p["id"] == ganga["id"])
         r = client.put(f"/api/projects/{ganga['id']}", headers=h, json={**ganga, "local_path": "Ganga"})
         assert r.json()["sync_status"] == "cola"
         assert client.put(f"/api/projects/{ganga['id']}", headers=h, json={**ganga, "local_path": "../etc"}).status_code == 400

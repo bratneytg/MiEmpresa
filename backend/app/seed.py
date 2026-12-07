@@ -159,7 +159,6 @@ def seed(db: Session) -> None:
                 model_id=haiku.id, avatar_seed=f"{slug}-{a_name}", sort_order=a_order,
             ))
 
-    for name, desc, icon, color in PROJECTS:
-        db.add(Project(name=name, description=desc, icon=icon, color=color))
+    # Los proyectos ya no se crean de ejemplo: se importan desde GitHub en la sección Proyectos.
     db.commit()
     apply_plan(db)  # modelos por departamento según su importancia (si falta una clave, se usa Haiku)
