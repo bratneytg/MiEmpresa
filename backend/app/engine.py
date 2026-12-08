@@ -366,57 +366,71 @@ FICHAS DE LOS PROYECTOS IMPLICADOS (generadas leyendo su código; úsalas como h
             f"Pros: {'; '.join(_strlist(d.get('pros')))}\nContras: {'; '.join(_strlist(d.get('contras')))}"
             for a, pid, d in proposals)
 
-        # 2) Debate: cada agente critica y puntúa las propuestas de los demás (votación entre pares).
+        # 2) Debate: una conversación por turnos. Cada agente lee lo que han dicho los anteriores, les responde
+        #    por su nombre (rebate, pregunta, apoya o propone mezclar) y puntúa las propuestas de los demás.
         self.set_analysis(analysis_id, stage="debate")
         debate_log: list[str] = []
-        peer_scores: dict[int, list[float]] = {pid: [] for _, pid, _ in proposals}
+        latest_scores: dict[tuple[int, int], float] = {}  # (agente, propuesta) → última nota que le puso
+        names = {a.name.lower(): a.id for a, _, _ in proposals}
         if len(proposals) > 1:
             for r in range(1, rounds + 1):
                 self.event("debate", f"Ronda de debate {r} en {dept.name}", dept.id)
-
-                async def debate_one(a: AgentCtx, own_pid: int):
+                for turn, (a, own_pid, _) in enumerate(proposals):
+                    self.event("pensando", f"{a.name} está escribiendo en el debate…", dept.id, a.id)
                     others = [labels[pid] for _, pid, _ in proposals if pid != own_pid]
+                    mates = [x.name for x, _, _ in proposals if x.id != a.id]
+                    transcript = "\n".join(debate_log) if debate_log else "(nadie ha hablado todavía: abres tú el debate)"
                     user = (f"{self.challenge_txt()}\n\nPROPUESTAS DEL DEPARTAMENTO:\n{proposals_txt}\n\n"
-                            + (f"DEBATE PREVIO:\n" + "\n".join(debate_log) + "\n\n" if debate_log else "")
-                            + f"Tu propuesta es {labels[own_pid]}. Ronda {r} del debate. Evalúa con honestidad las propuestas "
-                            f"{', '.join(others)} (puntuación 1-10), haz autocrítica de la tuya y di cuál crees que es la mejor "
-                            "para la empresa aunque no sea la tuya. Devuelve:\n"
-                            '{"criticas": [{"propuesta": "P2", "puntuacion": 1-10, "comentario": "..."}], '
-                            '"autocritica": "...", "preferida": "P1", "mensaje": "tu intervención en el debate (2-4 frases)"}')
+                            f"CONVERSACIÓN HASTA AHORA:\n{transcript}\n\n"
+                            f"Eres {a.name} y tu propuesta es {labels[own_pid]}. Es tu turno en la ronda {r}. Habla como en una "
+                            f"reunión real con {', '.join(mates)}: dirígete a alguien por su nombre, responde a lo que ha dicho "
+                            "(rebate con argumentos, pregunta lo que no esté claro, reconoce cuando tenga razón o propone "
+                            "combinar ideas). Sin sesgo de confirmación: si te han convencido, dilo y cambia de opinión. "
+                            f"Puntúa de 1 a 10 las propuestas {', '.join(others)} con un comentario concreto para cada una. Devuelve:\n"
+                            '{"mensaje": "tu intervención (4-8 frases, en primera persona, dirigida a tus compañeros)", '
+                            '"responde_a": "nombre del compañero al que contestas", '
+                            '"tipo": "critica|apoyo|pregunta|replica|mezcla", '
+                            '"criticas": [{"propuesta": "P2", "puntuacion": 1-10, "comentario": "..."}], '
+                            '"autocritica": "punto débil de tu propia propuesta", "preferida": "P1", '
+                            '"cambia_de_opinion": true/false}')
                     try:
                         data = await self.call(stage="debate", spec=a.spec, key=a.key, system=self.agent_system(dept, a),
                                                user=user, temperature=a.temperature, department_id=dept.id, agent_id=a.id,
-                                               simulate=lambda: simulation.debate(a, own_pid, labels, proposals))
+                                               simulate=lambda a=a, own_pid=own_pid, turn=turn: simulation.debate(
+                                                   a, own_pid, labels, proposals, turn, r))
                     except (LLMError, EngineError) as exc:
                         self.event("error", f"{a.name} no pudo debatir: {exc}", dept.id, a.id)
-                        return None
-                    return a, own_pid, data
-
-                results = await asyncio.gather(*(debate_one(a, pid) for a, pid, _ in proposals))
-                for res in results:
-                    self.bump_progress(step)
-                    if not res:
+                        self.bump_progress(step)
                         continue
-                    a, own_pid, data = res
+                    self.bump_progress(step)
                     scores = []
                     for c in data.get("criticas") or []:
                         pid = by_label.get(str(c.get("propuesta", "")).strip().upper())
                         if pid is None or pid == own_pid:
                             continue
                         sc = _clamp_float(c.get("puntuacion"), 1, 10, 5)
-                        peer_scores[pid].append(sc)
+                        latest_scores[(a.id, pid)] = sc
                         scores.append({"proposal_id": pid, "score": sc, "comment": str(c.get("comentario", ""))})
                     pref = by_label.get(str(data.get("preferida", "")).strip().upper())
                     msg = str(data.get("mensaje", ""))
+                    reply_to = names.get(str(data.get("responde_a", "")).strip().lower())
+                    kind = str(data.get("tipo", "")).strip().lower()
+                    kind = kind if kind in ("critica", "apoyo", "pregunta", "replica", "mezcla") else ""
+                    changed = bool(data.get("cambia_de_opinion")) and data.get("cambia_de_opinion") not in ("false", "no")
                     with session_scope() as db:
                         db.add(DebateMessage(analysis_id=analysis_id, agent_id=a.id, round=r, content=msg,
                                              self_critique=str(data.get("autocritica", "")), scores=scores,
-                                             preferred_proposal_id=pref))
-                    debate_log.append(f"[{a.name}, ronda {r}] {msg} (prefiere {labels.get(pref, '?')})")
+                                             preferred_proposal_id=pref, reply_to_agent_id=reply_to if reply_to != a.id else None,
+                                             kind=kind, changed_mind=changed))
+                    notas = ", ".join(f"{labels[x['proposal_id']]}={x['score']:g}" for x in scores)
+                    debate_log.append(f"[{a.name}, ronda {r}] {msg} (notas: {notas}; prefiere {labels.get(pref, '?')})")
                     self.event("debate", f"{a.name}: {msg[:180]}", dept.id, a.id)
         else:
             for _ in range(rounds * n):
                 self.bump_progress(step)
+        peer_scores: dict[int, list[float]] = {pid: [] for _, pid, _ in proposals}
+        for (_, pid), sc in latest_scores.items():
+            peer_scores[pid].append(sc)
 
         # 3) Moderación: un moderador neutral puntúa con criterios y sintetiza.
         self.set_analysis(analysis_id, stage="evaluacion")

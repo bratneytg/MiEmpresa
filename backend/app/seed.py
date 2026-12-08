@@ -99,6 +99,17 @@ DEPARTMENTS = [
         ],
     ),
     (
+        "innovacion", "Laboratorio de Ideas", "🧪", "#a855f7",
+        "Generar e innovar ideas: productos nuevos, funciones sorprendentes, modelos de negocio y combinaciones entre "
+        "proyectos. Sin miedo a lo absurdo: primero cantidad y originalidad, luego se filtra.",
+        [
+            ("Tesla", "Inventor visionario", "disruptivo", "tecnologías emergentes y productos que hoy parecen imposibles"),
+            ("Dalí", "Surrealista de producto", "disruptivo", "experiencias, estética y conceptos que provocan emoción o polémica"),
+            ("Loki", "Saboteador de supuestos", "disruptivo",
+             "dar la vuelta al problema, copiar ideas de otros sectores y combinar proyectos entre sí"),
+        ],
+    ),
+    (
         "soporte", "Atención al Cliente", "🤝", "#f97316",
         "Soporte, comunidad, retención, reseñas en tiendas y relación con los usuarios.",
         [
@@ -131,8 +142,51 @@ COMPANY_CONTEXT = (
 )
 
 
+LAB_NOTE = (" En este laboratorio los tres sois disruptivos: competid en originalidad, no os copiéis, y explicad "
+            "siempre por qué una idea loca podría funcionar y cómo probarla barato.")
+
+
+def _create_department(db: Session, d_order: int, slug, name, icon, color, mission, agents, model_id) -> Department:
+    dept = Department(slug=slug, name=name, icon=icon, color=color, mission=mission, sort_order=d_order)
+    db.add(dept)
+    db.flush()
+    lab = all(a[2] == "disruptivo" for a in agents)
+    for a_order, (a_name, title, archetype, focus) in enumerate(agents):
+        db.add(Agent(
+            department_id=dept.id, name=a_name, role_title=title, archetype=archetype,
+            profile=f"{ARCHETYPES[archetype]} Tu especialidad dentro de {name}: {focus}." + (LAB_NOTE if lab else ""),
+            is_maverick=archetype == "disruptivo",
+            temperature=1.0 if archetype == "disruptivo" else (0.4 if archetype == "analista" else 0.7),
+            model_id=model_id, avatar_seed=f"{slug}-{a_name}", sort_order=a_order,
+        ))
+    return dept
+
+
+def apply_upgrades(db: Session) -> None:
+    """Añade a instalaciones ya existentes lo que se incorpora en versiones nuevas (una sola vez)."""
+    from .plans import apply_plan_to_department, ensure_catalog
+
+    s = db.scalar(select(HRSettings).limit(1))
+    if s is None:
+        return
+    done = list(s.upgrades or [])
+    if "innovacion" not in done:
+        if db.scalar(select(Department).where(Department.slug == "innovacion")) is None:
+            catalog = ensure_catalog(db)
+            spec = next(d for d in DEPARTMENTS if d[0] == "innovacion")
+            order = (db.scalar(select(Department.sort_order).order_by(Department.sort_order.desc()).limit(1)) or 0) + 1
+            dept = _create_department(db, order, *spec, catalog["haiku"].id)
+            db.flush()
+            db.refresh(dept)
+            apply_plan_to_department(db, dept, catalog)
+        done.append("innovacion")
+    s.upgrades = done
+    db.commit()
+
+
 def seed(db: Session) -> None:
     if db.scalar(select(Department.id).limit(1)) is not None:
+        apply_upgrades(db)
         return
 
     from .plans import apply_plan, ensure_catalog
@@ -144,20 +198,10 @@ def seed(db: Session) -> None:
     db.flush()
 
     db.add(HRSettings(router_model_id=haiku.id, moderator_model_id=sonnet.id, default_agent_model_id=haiku.id,
-                      company_context=COMPANY_CONTEXT))
+                      company_context=COMPANY_CONTEXT, upgrades=["innovacion"]))
 
-    for d_order, (slug, name, icon, color, mission, agents) in enumerate(DEPARTMENTS):
-        dept = Department(slug=slug, name=name, icon=icon, color=color, mission=mission, sort_order=d_order)
-        db.add(dept)
-        db.flush()
-        for a_order, (a_name, title, archetype, focus) in enumerate(agents):
-            db.add(Agent(
-                department_id=dept.id, name=a_name, role_title=title, archetype=archetype,
-                profile=f"{ARCHETYPES[archetype]} Tu especialidad dentro de {name}: {focus}.",
-                is_maverick=archetype == "disruptivo",
-                temperature=1.0 if archetype == "disruptivo" else (0.4 if archetype == "analista" else 0.7),
-                model_id=haiku.id, avatar_seed=f"{slug}-{a_name}", sort_order=a_order,
-            ))
+    for d_order, spec in enumerate(DEPARTMENTS):
+        _create_department(db, d_order, *spec, haiku.id)
 
     # Los proyectos ya no se crean de ejemplo: se importan desde GitHub en la sección Proyectos.
     db.commit()

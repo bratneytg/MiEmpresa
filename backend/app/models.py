@@ -124,6 +124,8 @@ class HRSettings(Base):
     monthly_budget_usd: Mapped[float] = mapped_column(Float, default=5.0)
     company_context: Mapped[str] = mapped_column(Text, default="")
     language: Mapped[str] = mapped_column(String(20), default="español")
+    # Mejoras de datos ya aplicadas en esta instalación (para no repetirlas si borras algo)
+    upgrades: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class Project(Base):
@@ -230,6 +232,10 @@ class DebateMessage(Base):
     self_critique: Mapped[str] = mapped_column(Text, default="")
     scores: Mapped[list] = mapped_column(JSON, default=list)  # [{proposal_id, score, comment}]
     preferred_proposal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Conversación: a quién responde y en qué tono (critica | apoyo | pregunta | replica | mezcla)
+    reply_to_agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="")
+    changed_mind: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Event(Base):

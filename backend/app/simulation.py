@@ -59,16 +59,26 @@ def proposal(title: str, dept, agent) -> dict:
     }
 
 
-def debate(agent, own_pid: int, labels: dict, proposals) -> dict:
+def debate(agent, own_pid: int, labels: dict, proposals, turn: int = 0, rnd: int = 1) -> dict:
     criticas = []
-    for _, pid, d in proposals:
-        if pid == own_pid:
-            continue
+    others = [(a, pid, d) for a, pid, d in proposals if pid != own_pid]
+    for _, pid, d in others:
         criticas.append({"propuesta": labels[pid], "puntuacion": random.randint(4, 9),
                          "comentario": f"«{d.get('titulo')}» tiene puntos fuertes, pero le faltan datos que lo respalden."})
+    target = others[(turn + rnd) % len(others)][0] if others else agent
+    kind = ["critica", "pregunta", "mezcla", "apoyo", "replica"][(turn + rnd) % 5]
+    frases = {
+        "critica": f"{target.name}, no me convence tu enfoque: asume que los usuarios pagarán sin haberlo probado.",
+        "pregunta": f"{target.name}, ¿cómo mediríamos en dos semanas si tu idea funciona?",
+        "mezcla": f"{target.name}, ¿y si juntamos tu primer paso con mi experimento? Saldría más barato.",
+        "apoyo": f"Tengo que reconocerlo, {target.name}: tu propuesta es la más realista de las tres.",
+        "replica": f"{target.name}, entiendo la crítica, pero mi propuesta ya contempla ese riesgo en el paso 2.",
+    }
     pref = random.choice(list(labels.values()))
-    return {"criticas": criticas, "autocritica": "Mi propuesta depende de supuestos que no he validado.",
-            "preferida": pref, "mensaje": f"(Simulación) Tras escuchar a todos, me parece que {pref} es la opción más sólida."}
+    return {"mensaje": "(Simulación) " + frases[kind] + " Aun así, creo que deberíamos validar antes de gastar.",
+            "responde_a": target.name, "tipo": kind, "criticas": criticas,
+            "autocritica": "Mi propuesta depende de supuestos que no he validado.", "preferida": pref,
+            "cambia_de_opinion": kind == "apoyo"}
 
 
 def moderation(labels: dict, proposals, peer_scores: dict) -> dict:

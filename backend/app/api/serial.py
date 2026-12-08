@@ -70,7 +70,8 @@ def proposal(p: Proposal) -> dict:
 
 def debate(m: DebateMessage) -> dict:
     return {"id": m.id, "agent_id": m.agent_id, "round": m.round, "content": m.content,
-            "self_critique": m.self_critique, "scores": m.scores, "preferred_proposal_id": m.preferred_proposal_id}
+            "self_critique": m.self_critique, "scores": m.scores, "preferred_proposal_id": m.preferred_proposal_id,
+            "reply_to_agent_id": m.reply_to_agent_id, "kind": m.kind or "", "changed_mind": bool(m.changed_mind)}
 
 
 def analysis(a: DeptAnalysis) -> dict:

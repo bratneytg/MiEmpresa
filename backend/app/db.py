@@ -74,13 +74,22 @@ def _add_missing_columns() -> None:
                     continue
                 coltype = col.type.compile(dialect=engine.dialect)
                 default = ""
-                d = col.default.arg if col.default is not None and not callable(col.default.arg) else None
+                d = None
+                if col.default is not None:
+                    d = col.default.arg
+                    if callable(d):
+                        try:
+                            d = d(None)  # p. ej. list o dict
+                        except Exception:  # noqa: BLE001
+                            d = None
                 if isinstance(d, bool):
                     default = f" DEFAULT {'1' if d else '0'}" if _is_sqlite else f" DEFAULT {str(d).lower()}"
                 elif isinstance(d, (int, float)):
                     default = f" DEFAULT {d}"
                 elif isinstance(d, str):
                     default = " DEFAULT '" + d.replace("'", "''") + "'"
-                elif d is not None or col.type.__class__.__name__ == "JSON":
-                    default = " DEFAULT '{}'" if isinstance(d, dict) or d is None else " DEFAULT '[]'"
+                elif isinstance(d, (list, dict)):
+                    import json as _json
+
+                    default = " DEFAULT '" + _json.dumps(d) + "'"
                 conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {coltype}{default}'))

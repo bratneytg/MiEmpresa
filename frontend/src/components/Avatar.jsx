@@ -16,7 +16,7 @@ export default function Avatar({ seed = 'x', color = '#8b5cf6', size = 44, maver
   const mouth = Math.floor(r() * 3)
   const extra = Math.floor(r() * 4)
   const hairHue = Math.floor(r() * 360)
-  const hair = maverick ? '#f472b6' : `hsl(${hairHue} 35% 28%)`
+  const hair = maverick ? `hsl(${hairHue} 85% 66%)` : `hsl(${hairHue} 35% 28%)`
 
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={title} style={{ flexShrink: 0, display: 'block' }}>

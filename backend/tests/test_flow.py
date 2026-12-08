@@ -36,7 +36,7 @@ def test_full_flow():
         assert client.get("/api/overview").status_code == 401
         h, tok = auth(client)
         ov = client.get("/api/overview", headers=h).json()
-        assert len(ov["departments"]) == 9
+        assert len(ov["departments"]) == 10
         assert all(len(d["agents"]) == 3 and any(a["is_maverick"] for a in d["agents"]) for d in ov["departments"])
 
         r = client.post("/api/challenges", headers=h, json={
@@ -56,6 +56,7 @@ def test_full_flow():
         assert len(an["proposals"]) == 3
         assert sorted(p["rank"] for p in an["proposals"]) == [1, 2, 3]
         assert len(an["debate"]) == 3
+        assert all(m["reply_to_agent_id"] and m["kind"] for m in an["debate"])  # conversación con respuestas
         assert c["events"]
 
         # Solicitudes interdepartamentales → aprobación desde RRHH crea un nuevo desafío solo para ese departamento
@@ -163,8 +164,8 @@ def test_plan_and_local_project(tmp_path, monkeypatch):
     with TestClient(app) as client:
         h, _ = auth(client)
         plan = client.get("/api/hr/plan", headers=h).json()
-        assert len(plan["rows"]) == 9 and "openai" in plan["missing_keys"]
-        assert client.post("/api/hr/plan/apply", headers=h).json()["agents_updated"] == 27
+        assert len(plan["rows"]) == 10 and "openai" in plan["missing_keys"]
+        assert client.post("/api/hr/plan/apply", headers=h).json()["agents_updated"] == 30
         est = client.get("/api/hr/estimate", headers=h).json()
         assert all(d["cost"] > 0 for d in est["departments"])
         assert client.get("/api/projects/local-folders", headers=h).json()["folders"] == ["Ganga"]
@@ -193,3 +194,19 @@ def test_truncated_json_is_repaired():
     cut = '{"titulo": "Plan", "pros": ["a", "b"], "propuesta": "## Pasos\\n1. hacer \\"algo\\" y lue'
     data = extract_json(cut)
     assert data["titulo"] == "Plan" and data["pros"] == ["a", "b"] and data["propuesta"].startswith("## Pasos")
+
+
+def test_new_department_templates():
+    with TestClient(app) as client:
+        h, _ = auth(client)
+        lab = next(d for d in client.get("/api/hr/departments", headers=h).json() if d["slug"] == "innovacion")
+        assert len(lab["agents"]) == 3 and all(a["is_maverick"] for a in lab["agents"])
+        models = {m["id"]: m["provider"] for m in client.get("/api/hr/models", headers=h).json()}
+        assert len({models[a["model_id"]] for a in lab["agents"]}) == 3  # tres proveedores distintos
+        r = client.post("/api/hr/departments", headers=h, json={
+            "name": "Expansión", "importance": "alta", "composition": "laboratorio", "n_agents": 4, "mix_providers": True})
+        d = r.json()
+        assert r.status_code == 201 and len(d["agents"]) == 4 and all(a["is_maverick"] for a in d["agents"])
+        assert len({models.get(a["model_id"]) or a["model_id"] for a in d["agents"]}) >= 3
+        r = client.post("/api/hr/departments", headers=h, json={"name": "Compras", "n_agents": 2, "mix_providers": False})
+        assert [a["archetype"] for a in r.json()["agents"]] == ["analista", "disruptivo"]

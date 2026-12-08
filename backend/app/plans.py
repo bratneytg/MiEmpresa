@@ -48,7 +48,11 @@ PLAN: dict[str, tuple] = {
                        "Decisiones del día a día: todo económico."),
     "soporte": ("baja", "haiku", "haiku", "gem-lite", "ds-flash",
                 "Respuestas a usuarios y comunidad: todo económico."),
+    "innovacion": ("media", "sonnet", None, None, None,
+                   "Tres agentes 'locos' de proveedores distintos para que cada uno imagine diferente; un buen moderador filtra."),
 }
+# Departamentos donde el modelo va por orden de agente y no por arquetipo
+PLAN_BY_ORDER: dict[str, list[str]] = {"innovacion": ["gpt-terra", "gem-flash", "sonnet"]}
 ROUTER = "haiku"
 DEFAULT_AGENT = "haiku"
 DEFAULT_MODERATOR = "sonnet"
@@ -83,30 +87,58 @@ def apply_plan(db: Session) -> dict:
     s.moderator_model_id = models[DEFAULT_MODERATOR].id
     changed = 0
     for d in db.scalars(select(Department)):
-        plan = PLAN.get(d.slug)
-        if not plan:
-            continue
-        importance, mod, analyst, strategist, maverick, _ = plan
-        d.importance = importance
-        d.moderator_model_id = models[mod].id
-        for a in d.agents:
-            key = {"analista": analyst, "estratega": strategist, "disruptivo": maverick}.get(a.archetype)
-            if key:
-                a.model_id = models[key].id
-                a.api_key_id = None
-                changed += 1
+        changed += apply_plan_to_department(db, d, models)
     db.commit()
     return {"agents_updated": changed}
+
+
+def apply_plan_to_department(db: Session, d: Department, models: dict[str, ModelConfig]) -> int:
+    plan = PLAN.get(d.slug)
+    if not plan:
+        return 0
+    importance, mod, analyst, strategist, maverick, _ = plan
+    d.importance = importance
+    d.moderator_model_id = models[mod].id
+    changed = 0
+    by_order = PLAN_BY_ORDER.get(d.slug)
+    for i, a in enumerate(sorted(d.agents, key=lambda x: x.sort_order)):
+        if by_order:
+            key = by_order[i % len(by_order)]
+        else:
+            key = {"analista": analyst, "estratega": strategist, "disruptivo": maverick}.get(a.archetype)
+        if key:
+            a.model_id = models[key].id
+            a.api_key_id = None
+            changed += 1
+    return changed
+
+
+# Modelos para departamentos nuevos creados desde RRHH: proveedores distintos por agente, según importancia
+TEAM_BY_IMPORTANCE = {
+    "alta": ["sonnet", "gpt-terra", "ds-pro", "gem-flash", "opus"],
+    "media": ["haiku", "gem-flash", "gpt-luna", "ds-pro", "gem-lite31"],
+    "baja": ["haiku", "gpt-luna", "gem-lite", "ds-flash", "gem-lite31"],
+}
+MODERATOR_BY_IMPORTANCE = {"alta": "sonnet", "media": "haiku", "baja": "haiku"}
+
+
+def team_models(db: Session, importance: str, n: int) -> tuple[list[ModelConfig], ModelConfig]:
+    models = ensure_catalog(db)
+    keys = TEAM_BY_IMPORTANCE.get(importance, TEAM_BY_IMPORTANCE["media"])
+    return [models[keys[i % len(keys)]] for i in range(n)], models[MODERATOR_BY_IMPORTANCE.get(importance, "haiku")]
 
 
 def plan_preview() -> list[dict]:
     rows = []
     for slug, (importance, mod, analyst, strategist, maverick, why) in PLAN.items():
+        if slug in PLAN_BY_ORDER:
+            team = [("⚡ Disruptivo", k) for k in PLAN_BY_ORDER[slug]]
+        else:
+            team = [("Analista", analyst), ("Estratega", strategist), ("⚡ Disruptivo", maverick)]
         rows.append({
-            "slug": slug, "importance": importance, "why": why,
-            "moderator": CATALOG[mod][0], "analista": CATALOG[analyst][0], "estratega": CATALOG[strategist][0],
-            "disruptivo": CATALOG[maverick][0],
-            "providers": sorted({CATALOG[k][1] for k in (mod, analyst, strategist, maverick)}),
+            "slug": slug, "importance": importance, "why": why, "moderator": CATALOG[mod][0],
+            "agents": [{"role": r, "model": CATALOG[k][0], "provider": CATALOG[k][1]} for r, k in team],
+            "providers": sorted({CATALOG[k][1] for _, k in team} | {CATALOG[mod][1]}),
         })
     return rows
 

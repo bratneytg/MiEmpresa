@@ -7,6 +7,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import Avatar from '../components/Avatar'
+import MeetingChat from '../components/MeetingChat'
 import RoundTable from '../components/RoundTable'
 import { Empty, Loading, Md, Ring, StatusBadge, useIsMobile, useToast } from '../components/ui'
 import { api } from '../lib/api'
@@ -185,7 +186,7 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
 
   const lastByAgent = {}
   for (const e of c.events) if (e.agent_id) lastByAgent[e.agent_id] = e.kind
-  const thinkingIds = running ? agents.filter((x) => lastByAgent[x.id] === 'pensando' || (a.stage === 'debate' && !a.debate.some((m) => m.agent_id === x.id))).map((x) => x.id) : []
+  const thinkingIds = running ? agents.filter((x) => lastByAgent[x.id] === 'pensando').map((x) => x.id) : []
 
   const sorted = done ? [...a.proposals].sort((x, y) => (x.rank ?? 9) - (y.rank ?? 9)) : a.proposals
   const radarData = (a.criteria?.length ? a.criteria : Object.keys(CRITERIA_LABEL)).map((k) => {
@@ -226,6 +227,11 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
         </motion.div>
       )}
 
+      {(a.proposals.length > 0 || running) && (
+        <MeetingChat dept={dept} analysis={a} agents={agents} thinkingIds={thinkingIds} running={running} />
+      )}
+
+      <h3 style={{ margin: '6px 0 -4px', fontSize: 16 }}>📑 Propuestas completas</h3>
       <div className="grid g3">
         <AnimatePresence>
           {sorted.map((p, i) => <ProposalCard key={p.id} p={p} i={i} color={dept.color} winner={done && p.rank === 1} />)}
@@ -278,39 +284,6 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
         </div>
       )}
 
-      {a.debate.length > 0 && (
-        <div className="card">
-          <h3>🗣️ El debate</h3>
-          <div className="chat mt">
-            {a.debate.map((m) => {
-              const ag = agents.find((x) => x.id === m.agent_id) || {}
-              const pref = a.proposals.find((p) => p.id === m.preferred_proposal_id)
-              return (
-                <motion.div key={m.id} className="msg" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-                  <Avatar seed={ag.avatar_seed || 'x'} color={dept.color} size={40} maverick={ag.is_maverick} />
-                  <div className="bubble">
-                    <div className="row wrap" style={{ gap: 8, marginBottom: 6 }}>
-                      <b>{ag.name}</b><span className="small faint">ronda {m.round}</span>
-                      {pref && <span className="score-pill" style={{ background: 'rgba(74,222,128,.14)', color: '#86efac' }}>prefiere: {pref.agent?.name}</span>}
-                    </div>
-                    <div>{m.content}</div>
-                    {m.scores?.length > 0 && (
-                      <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
-                        {m.scores.map((s) => {
-                          const tp = a.proposals.find((p) => p.id === s.proposal_id)
-                          const col = `hsl(${Math.round(((s.score - 1) / 9) * 120)} 80% 60%)`
-                          return <span key={s.proposal_id} className="score-pill" title={s.comment} style={{ border: `1px solid ${col}`, color: col }}>{tp?.agent?.name}: {s.score}/10</span>
-                        })}
-                      </div>
-                    )}
-                    {m.self_critique && <div className="small muted" style={{ marginTop: 8 }}>🪞 Autocrítica: {m.self_critique}</div>}
-                  </div>
-                </motion.div>
-              )
-            })}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

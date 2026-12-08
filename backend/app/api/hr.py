@@ -26,7 +26,13 @@ from ..models import (
     ModelConfig,
 )
 from ..security import decrypt_secret, encrypt_secret
-from ..seed import ARCHETYPES
+from ..seed import ARCHETYPES, LAB_NOTE
+
+AGENT_NAMES = {
+    "analista": ["Aria", "Kepler", "Minerva", "Turing", "Curie"],
+    "estratega": ["Atlas", "Sun Tzu", "Vega", "Orión", "Hipatia"],
+    "disruptivo": ["Chispa", "Fénix", "Picasso", "Rayo", "Banksy", "Nikola"],
+}
 from . import serial
 from .deps import current_user
 
@@ -47,6 +53,10 @@ class DepartmentIn(BaseModel):
     active: bool = True
     sort_order: int = 0
     create_default_agents: bool = True
+    # Plantilla del equipo al crear: estandar (analista, estratega, disruptivo) | laboratorio (todos disruptivos)
+    composition: str = Field(default="estandar", pattern="^(estandar|laboratorio)$")
+    n_agents: int = Field(default=3, ge=1, le=5)
+    mix_providers: bool = True
 
 
 class AgentIn(BaseModel):
@@ -129,13 +139,28 @@ def create_department(body: DepartmentIn, db: Session = Depends(get_db)):
     db.add(d)
     db.flush()
     if body.create_default_agents:
-        for i, (arch, nm, title) in enumerate([("analista", "Analista", "Analista"),
-                                               ("estratega", "Estratega", "Estratega"),
-                                               ("disruptivo", "Rebelde", "Pensador alternativo")]):
-            db.add(Agent(department_id=d.id, name=f"{nm} {body.name}", role_title=f"{title} de {body.name}",
-                         archetype=arch, profile=ARCHETYPES[arch], is_maverick=arch == "disruptivo",
-                         temperature=1.0 if arch == "disruptivo" else 0.6,
-                         model_id=s.default_agent_model_id if s else None, avatar_seed=f"{slug}-{nm}", sort_order=i))
+        n = body.n_agents
+        if body.composition == "laboratorio":
+            roles = ["disruptivo"] * n
+        else:
+            base = ["analista", "estratega", "disruptivo"]
+            roles = (base + ["analista", "estratega"])[:n] if n >= 3 else ["analista", "disruptivo"][:n]
+        if body.mix_providers:
+            team, moderator = plans.team_models(db, body.importance, n)
+            d.moderator_model_id = d.moderator_model_id or moderator.id
+            model_ids = [m.id for m in team]
+        else:
+            model_ids = [s.default_agent_model_id if s else None] * n
+        used: set[str] = set()
+        for i, arch in enumerate(roles):
+            name = next((x for x in AGENT_NAMES[arch] if x not in used), f"{arch.title()} {i + 1}")
+            used.add(name)
+            lab = body.composition == "laboratorio"
+            title = {"analista": "Analista", "estratega": "Estratega", "disruptivo": "Pensador alternativo"}[arch]
+            db.add(Agent(department_id=d.id, name=name, role_title=f"{title} de {body.name}", archetype=arch,
+                         profile=ARCHETYPES[arch] + (LAB_NOTE if lab else ""), is_maverick=arch == "disruptivo",
+                         temperature=1.0 if arch == "disruptivo" else (0.4 if arch == "analista" else 0.7),
+                         model_id=model_ids[i], avatar_seed=f"{slug}-{name}", sort_order=i))
     db.commit()
     db.refresh(d)
     return serial.department(d)

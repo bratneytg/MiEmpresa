@@ -22,6 +22,7 @@ export default function HR() {
       <div className="page-head">
         <div><div className="eyebrow">Recursos humanos</div><h1>RRHH</h1>
           <p>Controla departamentos, agentes, modelos, claves y las solicitudes entre departamentos.</p></div>
+        <button className="btn primary" onClick={() => setParams({ tab: 'plantilla', nuevo: '1' })}><Plus size={17} /> Nuevo departamento</button>
       </div>
       <div className="tabs">
         {TABS.map(([k, l, Icon]) => (
@@ -30,7 +31,8 @@ export default function HR() {
           </button>
         ))}
       </div>
-      {tab === 'plantilla' && <Staff focus={Number(params.get('dep')) || null} />}
+      {tab === 'plantilla' && <Staff focus={Number(params.get('dep')) || null} openNew={params.get('nuevo') === '1'}
+        onOpened={() => setParams({ tab: 'plantilla' }, { replace: true })} />}
       {tab === 'solicitudes' && <Requests />}
       {tab === 'modelos' && <Models />}
       {tab === 'claves' && <Keys />}
@@ -40,12 +42,18 @@ export default function HR() {
 }
 
 /* ------------------------------------------------------------- plantilla */
-function Staff({ focus }) {
+const NEW_DEPT = { name: '', icon: '🏢', color: '#6366f1', mission: '', importance: 'media', active: true, create_default_agents: true, composition: 'estandar', n_agents: 3, mix_providers: true }
+
+function Staff({ focus, openNew, onOpened }) {
   const toast = useToast()
   const { departments, models, reload } = useCompany()
   const { data: keys } = useApi('/api/hr/keys')
   const [editDept, setEditDept] = useState(null)
   const [editAgent, setEditAgent] = useState(null)
+
+  useEffect(() => {
+    if (openNew) { setEditDept({ ...NEW_DEPT, sort_order: departments.length }); onOpened?.() }
+  }, [openNew]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (focus) setTimeout(() => document.getElementById(`dep-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
@@ -59,12 +67,7 @@ function Staff({ focus }) {
 
   return (
     <div className="stack">
-      <div className="row between wrap">
-        <p className="muted small">Por defecto, cada departamento tiene 3 agentes: analista, estratega y uno disruptivo ⚡ que rompe las normas.</p>
-        <button className="btn primary" onClick={() => setEditDept({ name: '', icon: '🏢', color: '#6366f1', mission: '', active: true, sort_order: departments.length, create_default_agents: true })}>
-          <Plus size={17} /> Nuevo departamento
-        </button>
-      </div>
+      <p className="muted small">Por defecto, cada departamento tiene 3 agentes: analista, estratega y uno disruptivo ⚡ que rompe las normas. El 🧪 Laboratorio de Ideas tiene tres disruptivos.</p>
       {departments.map((d, i) => (
         <motion.div id={`dep-${d.id}`} key={d.id} className="card" initial={{ opacity: 0, y: 10 }} animate={{ opacity: d.active ? 1 : .55, y: 0 }}
           transition={{ delay: i * .04 }} style={focus === d.id ? { borderColor: d.color, boxShadow: `0 0 0 2px ${d.color}55` } : undefined}>
@@ -161,7 +164,28 @@ function DeptModal({ value, onClose, onSaved }) {
           </Field>
         </div>
         <div className="row"><Switch on={f.active} onChange={set('active')} /> Activo</div>
-        {!f.id && <div className="row"><Switch on={f.create_default_agents} onChange={set('create_default_agents')} /> Crear los 3 agentes por defecto (con uno disruptivo)</div>}
+        {!f.id && (
+          <div className="stack" style={{ padding: 14, borderRadius: 14, background: 'rgba(148,163,255,.05)', border: '1px solid var(--line)' }}>
+            <div className="row"><Switch on={f.create_default_agents} onChange={set('create_default_agents')} /> <b>Crear el equipo automáticamente</b></div>
+            {f.create_default_agents && (
+              <>
+                <div className="grid g2">
+                  {[['estandar', '👥 Estándar', 'Analista, estratega y un ⚡ disruptivo'], ['laboratorio', '🧪 Laboratorio', 'Todos ⚡ disruptivos: para innovar']].map(([k, t, d]) => (
+                    <button type="button" key={k} className={`card ${f.composition === k ? 'winner' : ''}`} style={{ textAlign: 'left', cursor: 'pointer', padding: 12, borderColor: f.composition === k ? 'var(--accent)' : undefined }}
+                      onClick={() => setF({ ...f, composition: k })}>
+                      <b>{t}</b><div className="small muted">{d}</div>
+                    </button>
+                  ))}
+                </div>
+                <Field label={`Número de agentes: ${f.n_agents}`}>
+                  <input type="range" min="1" max="5" value={f.n_agents} onChange={(e) => setF({ ...f, n_agents: Number(e.target.value) })} />
+                </Field>
+                <div className="row"><Switch on={f.mix_providers} onChange={set('mix_providers')} />
+                  <span>Mezclar proveedores (Claude, GPT, Gemini, DeepSeek) según la importancia <span className="faint small">· si falta una clave, ese agente usa Haiku</span></span></div>
+              </>
+            )}
+          </div>
+        )}
         <div className="row between mt">
           {f.id ? <button className="btn danger" onClick={remove}><Trash2 size={15} /> Eliminar</button> : <span />}
           <div className="row"><button className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" onClick={save}>Guardar</button></div>
@@ -364,7 +388,7 @@ function PlanCard({ onApplied }) {
       <div style={{ overflowX: 'auto' }} className="mt">
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead><tr className="muted" style={{ textAlign: 'left' }}>
-            <th style={{ padding: 8 }}>Departamento</th><th>Importancia</th><th>Analista</th><th>Estratega</th><th>⚡ Disruptivo</th><th>Moderador</th>
+            <th style={{ padding: 8 }}>Departamento</th><th>Importancia</th><th>Agentes</th><th>Moderador</th>
           </tr></thead>
           <tbody>
             {plan.rows.map((r) => {
@@ -373,7 +397,10 @@ function PlanCard({ onApplied }) {
                 <tr key={r.slug} style={{ borderTop: '1px solid var(--line)' }} title={r.why}>
                   <td style={{ padding: 8, whiteSpace: 'nowrap' }}>{d?.icon} {d?.name || r.slug}</td>
                   <td><span className="tag" style={{ color: imp[1], background: imp[1] + '22' }}>{imp[0]}</span></td>
-                  <td>{r.analista}</td><td>{r.estratega}</td><td>{r.disruptivo}</td><td>{r.moderator}</td>
+                  <td style={{ padding: '6px 0' }}>{r.agents.map((x, i) => (
+                    <div key={i} className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><span className="faint" style={{ minWidth: 92 }}>{x.role}</span>
+                      <span style={{ color: PROVIDER_COLOR[x.provider] }}>●</span> {x.model}</div>))}</td>
+                  <td>{r.moderator}</td>
                 </tr>
               )
             })}

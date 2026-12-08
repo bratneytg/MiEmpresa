@@ -21,7 +21,7 @@ Todo es **consultivo**: ningún agente tiene herramientas para ejecutar nada. Lo
 | Despliegue | Docker Compose + Tailscale Funnel | raíz y `deploy/` |
 
 ### Departamentos por defecto (todos editables en RRHH)
-💻 Programación · 🗂️ Administración · 📣 Marketing · 💰 Finanzas · ⚖️ Legal · 🛡️ Seguridad · 🎨 Producto y Diseño · 📊 Datos y Analítica · 🤝 Atención al Cliente
+🧪 Laboratorio de Ideas (tres agentes ⚡ disruptivos de proveedores distintos) · 💻 Programación · 🗂️ Administración · 📣 Marketing · 💰 Finanzas · ⚖️ Legal · 🛡️ Seguridad · 🎨 Producto y Diseño · 📊 Datos y Analítica · 🤝 Atención al Cliente
 
 Cada uno tiene un analista, un estratega y un disruptivo ⚡.
 
@@ -48,6 +48,7 @@ En **RRHH → Modelos → Plan recomendado** se asigna un modelo a cada agente s
 | Datos y Analítica | media | DeepSeek V4 Pro | Claude Haiku 5.5 | Gemini 3.1 Flash-Lite | Haiku 5.5 |
 | Administración | baja | Claude Haiku 5.5 | GPT-6 Luna | DeepSeek Flash | Haiku 5.5 |
 | Atención al Cliente | baja | Claude Haiku 5.5 | Gemini 2.5 Flash-Lite | DeepSeek Flash | Haiku 5.5 |
+| 🧪 Laboratorio de Ideas | media | ⚡ Tesla: GPT-6.1 Terra | ⚡ Dalí: Gemini 3.8 Flash | ⚡ Loki: Claude Sonnet 5.5 | Sonnet 5.5 |
 
 Si falta la clave de un proveedor, ese agente usa el modelo por defecto (Claude Haiku) y el desafío lo avisa. Las claves se añaden en **RRHH → Claves API**:
 - Anthropic: console.anthropic.com
