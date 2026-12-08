@@ -98,6 +98,7 @@ class SettingsIn(BaseModel):
     moderator_model_id: int | None = None
     default_agent_model_id: int | None = None
     debate_rounds: int = Field(default=1, ge=0, le=3)
+    parallel_proposals: bool = True
     max_departments: int = Field(default=2, ge=1, le=10)
     monthly_budget_usd: float = Field(default=5.0, ge=0)
     company_context: str = Field(default="", max_length=6000)

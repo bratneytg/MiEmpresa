@@ -646,6 +646,12 @@ function HRSettings() {
           <input className="input" type="number" min="0" step="0.5" value={data.monthly_budget_usd} onChange={set('monthly_budget_usd', true)} />
         </Field>
       </div>
+      <div className="row" style={{ padding: 12, borderRadius: 12, background: 'rgba(148,163,255,.05)', border: '1px solid var(--line)' }}>
+        <Switch on={data.parallel_proposals !== false} onChange={(v) => setData({ ...data, parallel_proposals: v })} />
+        <div className="grow"><b>Propuestas en paralelo</b>
+          <div className="small muted">Los agentes de un departamento piensan su propuesta a la vez (más rápido). Si lo apagas, van en cadena
+            y cada uno ve lo que propusieron los anteriores (más lento, caminos aún más distintos). El debate siempre es por turnos.</div></div>
+      </div>
       <Field label="Idioma de las respuestas"><input className="input" value={data.language} onChange={set('language')} /></Field>
       <Field label="Contexto de la empresa" hint="Todos los agentes lo leen antes de cada desafío.">
         <textarea className="textarea" style={{ minHeight: 130 }} value={data.company_context} onChange={set('company_context')} />

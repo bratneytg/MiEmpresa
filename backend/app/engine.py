@@ -184,6 +184,7 @@ class Run:
                 raise EngineError("Faltan los ajustes de RRHH")
             self.settings = {
                 "debate_rounds": max(0, min(3, s.debate_rounds)),
+                "parallel": s.parallel_proposals is not False,
                 "max_departments": max(1, s.max_departments),
                 "company_context": s.company_context,
                 "language": s.language or "español",
@@ -320,28 +321,35 @@ FICHAS DE LOS PROYECTOS IMPLICADOS (generadas leyendo su código; úsalas como h
         steps = n + n * rounds + 1
         step = share / steps
 
-        # 1) Propuestas: secuenciales para que cada agente vea los caminos ya propuestos y aporte uno distinto.
-        proposals: list[tuple[AgentCtx, int, dict]] = []
-        for a in dept.agents:
-            self.event("pensando", f"{a.name} está preparando su propuesta…", dept.id, a.id)
-            prev = "\n".join(f"- {pa.name}: {pd.get('titulo', '')} — {pd.get('resumen', '')}" for pa, _, pd in proposals)
-            user = (f"{self.challenge_txt()}\n\n"
-                    + (f"Caminos ya propuestos por tus compañeros (NO los repitas; propone un camino claramente distinto):\n{prev}\n\n" if prev else "")
-                    + "Propón TU camino para resolver el desafío. Devuelve exactamente este JSON:\n"
-                    '{"titulo": "nombre corto del camino", "resumen": "2-3 frases", '
-                    '"propuesta": "explicación en markdown con pasos y cifras (máx. 350 palabras)", '
-                    '"pros": ["..."], "contras": ["..."], "riesgos": ["..."], "confianza": 0-100, '
-                    '"solicitudes": [{"departamento": "slug", "pregunta": "...", "motivo": "...", "prioridad": "alta|media|baja"}]}')
+        # 1) Propuestas. En paralelo (por defecto): los agentes piensan a la vez, cada uno desde su enfoque y sabiendo
+        #    qué enfoques tienen sus compañeros para no solaparse. En cadena: cada uno ve lo ya propuesto (más lento).
+        schema = ("Devuelve exactamente este JSON:\n"
+                  '{"titulo": "nombre corto del camino", "resumen": "2-3 frases", '
+                  '"propuesta": "explicación en markdown con pasos y cifras (máx. 350 palabras)", '
+                  '"pros": ["..."], "contras": ["..."], "riesgos": ["..."], "confianza": 0-100, '
+                  '"solicitudes": [{"departamento": "slug", "pregunta": "...", "motivo": "...", "prioridad": "alta|media|baja"}]}')
+        results: dict[int, tuple[int, dict]] = {}
+
+        async def propose(a: AgentCtx, prev: str) -> None:
+            if prev:
+                guide = f"Caminos ya propuestos por tus compañeros (NO los repitas; propone un camino claramente distinto):\n{prev}\n\n"
+            else:
+                mates = "\n".join(f"- {x.name} ({x.role_title}{', disruptivo' if x.is_maverick else ''}): {x.profile[-220:]}"
+                                   for x in dept.agents if x.id != a.id)
+                guide = ("Tus compañeros están pensando a la vez que tú, cada uno desde su enfoque:\n" + mates +
+                         "\n\nPropón un camino que salga de TU enfoque y que no sea el que ellos propondrían. "
+                         "Evita la opción obvia si encaja mejor con otro perfil.\n\n") if mates else ""
+            user = f"{self.challenge_txt()}\n\n{guide}Propón TU camino para resolver el desafío. {schema}"
             try:
                 data = await self.call(stage="propuesta", spec=a.spec, key=a.key, system=self.agent_system(dept, a),
                                        user=user, temperature=a.temperature, department_id=dept.id, agent_id=a.id,
-                                       simulate=lambda a=a: simulation.proposal(self.title, dept, a))
+                                       simulate=lambda: simulation.proposal(self.title, dept, a))
             except (LLMError, EngineError) as exc:
                 self.event("error", f"{a.name} no pudo proponer: {exc}", dept.id, a.id)
                 self.bump_progress(step)
                 if isinstance(exc, LLMError) and "API key" in str(exc):
                     raise
-                continue
+                return
             with session_scope() as db:
                 p = Proposal(analysis_id=analysis_id, agent_id=a.id, agent_snapshot=a.snapshot(),
                              title=str(data.get("titulo", "Propuesta"))[:200], summary=str(data.get("resumen", "")),
@@ -350,10 +358,25 @@ FICHAS DE LOS PROYECTOS IMPLICADOS (generadas leyendo su código; úsalas como h
                              confidence=_clamp_int(data.get("confianza"), 0, 100, 50))
                 db.add(p)
                 db.flush()
-                pid = p.id
-            proposals.append((a, pid, data))
+                results[a.id] = (p.id, data)
             self.event("propuesta", f"{a.name} propone «{data.get('titulo', 'Propuesta')}»", dept.id, a.id)
             self.bump_progress(step)
+
+        if self.settings["parallel"]:
+            for a in dept.agents:
+                self.event("pensando", f"{a.name} está preparando su propuesta…", dept.id, a.id)
+            outcome = await asyncio.gather(*(propose(a, "") for a in dept.agents), return_exceptions=True)
+            fatal = next((e for e in outcome if isinstance(e, Exception)), None)
+            if fatal and not results:
+                raise fatal
+        else:
+            for a in dept.agents:
+                self.event("pensando", f"{a.name} está preparando su propuesta…", dept.id, a.id)
+                prev = "\n".join(f"- {x.name}: {results[x.id][1].get('titulo', '')} — {results[x.id][1].get('resumen', '')}"
+                                 for x in dept.agents if x.id in results)
+                await propose(a, prev)
+        # Orden estable (el de la plantilla) aunque terminen en otro orden
+        proposals: list[tuple[AgentCtx, int, dict]] = [(a, *results[a.id]) for a in dept.agents if a.id in results]
 
         if not proposals:
             raise EngineError(f"Ningún agente de {dept.name} pudo proponer")

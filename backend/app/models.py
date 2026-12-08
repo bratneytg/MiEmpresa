@@ -120,6 +120,8 @@ class HRSettings(Base):
     moderator_model_id: Mapped[int | None] = mapped_column(ForeignKey("model_configs.id", ondelete="SET NULL"), nullable=True)
     default_agent_model_id: Mapped[int | None] = mapped_column(ForeignKey("model_configs.id", ondelete="SET NULL"), nullable=True)
     debate_rounds: Mapped[int] = mapped_column(Integer, default=1)
+    # Los agentes preparan sus propuestas a la vez (rápido) o en cadena viendo las anteriores (más variadas)
+    parallel_proposals: Mapped[bool] = mapped_column(Boolean, default=True)
     max_departments: Mapped[int] = mapped_column(Integer, default=2)
     monthly_budget_usd: Mapped[float] = mapped_column(Float, default=5.0)
     company_context: Mapped[str] = mapped_column(Text, default="")

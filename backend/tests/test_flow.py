@@ -56,6 +56,9 @@ def test_full_flow():
         assert len(an["proposals"]) == 3
         assert sorted(p["rank"] for p in an["proposals"]) == [1, 2, 3]
         assert len(an["debate"]) == 3
+        kinds = [e["kind"] for e in c["events"]]
+        first_prop = kinds.index("propuesta")
+        assert kinds[:first_prop].count("pensando") == 3  # los tres piensan a la vez
         assert all(m["reply_to_agent_id"] and m["kind"] for m in an["debate"])  # conversación con respuestas
         assert c["events"]
 
