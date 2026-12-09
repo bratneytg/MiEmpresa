@@ -23,6 +23,7 @@ def agent(a: Agent) -> dict:
 def department(d: Department, with_agents: bool = True) -> dict:
     out = {"id": d.id, "slug": d.slug, "name": d.name, "icon": d.icon, "color": d.color, "mission": d.mission,
            "importance": d.importance or "media", "moderator_model_id": d.moderator_model_id,
+           "deliverable_kind": d.deliverable_kind or "informe", "executor_model_id": d.executor_model_id,
            "active": d.active, "sort_order": d.sort_order}
     if with_agents:
         out["agents"] = [agent(a) for a in d.agents]

@@ -180,6 +180,15 @@ def apply_upgrades(db: Session) -> None:
             db.refresh(dept)
             apply_plan_to_department(db, dept, catalog)
         done.append("innovacion")
+    if "entregables" not in done:
+        from .deliverables import DEFAULT_KIND
+
+        catalog = ensure_catalog(db)
+        for d in db.scalars(select(Department)):
+            d.deliverable_kind = DEFAULT_KIND.get(d.slug, d.deliverable_kind or "informe")
+            if d.slug == "programacion" and not d.executor_model_id:
+                d.executor_model_id = catalog["sonnet"].id  # el código lo escribe un modelo potente
+        done.append("entregables")
     s.upgrades = done
     db.commit()
 
@@ -205,4 +214,5 @@ def seed(db: Session) -> None:
 
     # Los proyectos ya no se crean de ejemplo: se importan desde GitHub en la sección Proyectos.
     db.commit()
-    apply_plan(db)  # modelos por departamento según su importancia (si falta una clave, se usa Haiku)
+    apply_plan(db)
+    apply_upgrades(db)  # modelos por departamento según su importancia (si falta una clave, se usa Haiku)

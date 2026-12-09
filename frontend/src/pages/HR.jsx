@@ -42,7 +42,7 @@ export default function HR() {
 }
 
 /* ------------------------------------------------------------- plantilla */
-const NEW_DEPT = { name: '', icon: '🏢', color: '#6366f1', mission: '', importance: 'media', active: true, create_default_agents: true, composition: 'estandar', n_agents: 3, mix_providers: true }
+const NEW_DEPT = { name: '', icon: '🏢', color: '#6366f1', mission: '', importance: 'media', deliverable_kind: 'informe', executor_model_id: null, active: true, create_default_agents: true, composition: 'estandar', n_agents: 3, mix_providers: true }
 
 function Staff({ focus, openNew, onOpened }) {
   const toast = useToast()
@@ -159,6 +159,19 @@ function DeptModal({ value, onClose, onSaved }) {
           <Field label="Moderador de este departamento">
             <select className="select" value={f.moderator_model_id || ''} onChange={(e) => setF({ ...f, moderator_model_id: e.target.value ? Number(e.target.value) : null })}>
               <option value="">El de Ajustes</option>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="grid g2">
+          <Field label="📦 Qué entrega al aprobar una solución">
+            <select className="select" value={f.deliverable_kind || 'informe'} onChange={set('deliverable_kind')}>
+              <option value="informe">Informe (Word)</option><option value="hoja">Hoja de cálculo (Excel)</option><option value="codigo">Código (Pull Request)</option>
+            </select>
+          </Field>
+          <Field label="🧠 Modelo que lo elabora" hint="Vacío = el moderador del departamento.">
+            <select className="select" value={f.executor_model_id || ''} onChange={(e) => setF({ ...f, executor_model_id: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">El del moderador</option>
               {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </Field>

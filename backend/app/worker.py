@@ -18,6 +18,7 @@ from . import config
 from .db import init_db, session_scope
 from .engine import run_challenge
 from .models import Challenge, Event, Project
+from . import deliverables
 from .projects_sync import claim_project, sync_project
 from .seed import seed
 
@@ -74,6 +75,7 @@ async def main() -> None:
         seed(db)
     recover_interrupted()
     recover_projects()
+    deliverables.recover()
     sem = asyncio.Semaphore(config.WORKER_CONCURRENCY)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -92,6 +94,11 @@ async def main() -> None:
             log.info("Desafío %s terminado", cid)
 
     project_task: asyncio.Task | None = None
+    deliverable_task: asyncio.Task | None = None
+
+    async def handle_deliverable(did: int):
+        log.info("Generando entregable %s", did)
+        await deliverables.generate(did)
 
     async def handle_project(pid: int):
         log.info("Analizando proyecto %s", pid)
@@ -102,6 +109,12 @@ async def main() -> None:
 
     while not stop.is_set():
         claimed = False
+        if deliverable_task is None or deliverable_task.done():
+            did = deliverables.claim()
+            if did is not None:
+                deliverable_task = asyncio.create_task(handle_deliverable(did))
+                tasks.add(deliverable_task)
+                deliverable_task.add_done_callback(tasks.discard)
         if project_task is None or project_task.done():
             pid = claim_project()
             if pid is not None:

@@ -7,6 +7,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import Avatar from '../components/Avatar'
+import DeliverableCard, { ProposeDeliverable } from '../components/DeliverableCard'
 import MeetingChat from '../components/MeetingChat'
 import RoundTable from '../components/RoundTable'
 import { Empty, Loading, Md, Ring, StatusBadge, useIsMobile, useToast } from '../components/ui'
@@ -106,7 +107,7 @@ export default function ChallengeDetail() {
         </div>
       )}
 
-      {current ? <DeptAnalysis key={current.id} analysis={current} challenge={c} /> : live(c) ? (
+      {current ? <DeptAnalysis key={current.id} analysis={current} challenge={c} onChange={reload} /> : live(c) ? (
         <div className="card mt" style={{ textAlign: 'center', padding: 40 }}>
           <div style={{ fontSize: 48 }}>🧭</div>
           <h3 style={{ justifyContent: 'center', marginTop: 10 }}>La dirección está decidiendo qué departamentos convocar <span className="thinking"><span /><span /><span /></span></h3>
@@ -173,8 +174,9 @@ function Collapsible({ title, children, defaultOpen = false, card = false }) {
   )
 }
 
-function DeptAnalysis({ analysis: a, challenge: c }) {
-  const { deptById } = useCompany()
+function DeptAnalysis({ analysis: a, challenge: c, onChange }) {
+  const { deptById, projects, reload: reloadCompany } = useCompany()
+  const deliverable = (c.deliverables || []).find((x) => x.analysis_id === a.id)
   const dept = deptById[a.department_id] || { id: 0, name: 'Departamento', icon: '🏢', color: '#8b5cf6', agents: [] }
   const done = a.status === 'done'
   const running = c.status === 'running' && a.status === 'running'
@@ -225,6 +227,17 @@ function DeptAnalysis({ analysis: a, challenge: c }) {
           )}
           {a.synthesis && <Collapsible title="Comparación de los caminos"><Md>{a.synthesis}</Md></Collapsible>}
         </motion.div>
+      )}
+
+      {done && deliverable && (
+        <DeliverableCard initial={deliverable} proposals={[...a.proposals].sort((x, y) => (x.rank ?? 9) - (y.rank ?? 9))}
+          projects={projects} color={dept.color} onChange={() => { onChange?.(); reloadCompany() }} />
+      )}
+      {done && !deliverable && a.winner_proposal_id && (
+        <div className="card row wrap between">
+          <div><b>📦 ¿Llevar la solución a la práctica?</b><div className="small muted">Este análisis es anterior a los entregables: puedes prepararlo ahora.</div></div>
+          <ProposeDeliverable analysisId={a.id} onCreated={onChange} />
+        </div>
       )}
 
       {(a.proposals.length > 0 || running) && (

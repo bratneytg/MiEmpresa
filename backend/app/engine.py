@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select, update
 
-from . import simulation
+from . import deliverables, simulation
 from .db import session_scope
 from .llm import PROVIDERS, LLMError, ModelSpec, complete, extract_json
 from .models import (
@@ -514,6 +514,8 @@ FICHAS DE LOS PROYECTOS IMPLICADOS (generadas leyendo su código; úsalas como h
 
         # 4) Solicitudes a otros departamentos (no se ejecutan: el fundador decide en RRHH).
         self.create_requests(dept, proposals)
+        # 5) Entregable propuesto (sin coste): espera tu aprobación para generarse.
+        deliverables.propose(self.cid, analysis_id)
 
     def create_requests(self, dept: DeptCtx, proposals) -> None:
         involved = set(self._selected)

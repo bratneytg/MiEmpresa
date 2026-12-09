@@ -166,7 +166,8 @@ async def complete(spec: ModelSpec, key: str | None, system: str, user: str, *, 
     max_tokens = max_tokens or spec.max_tokens or 1500
     if spec.provider == "simulacion":
         await asyncio.sleep(random.uniform(0.4, 1.4))
-        text = json.dumps(simulate(), ensure_ascii=False)
+        sim = simulate()
+        text = sim["__raw__"] if isinstance(sim, dict) and "__raw__" in sim else json.dumps(sim, ensure_ascii=False)
         return LLMResult(text, len(system + user) // 4, len(text) // 4)
     if spec.provider == "anthropic":
         if not key:

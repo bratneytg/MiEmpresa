@@ -379,3 +379,23 @@ code { font-family: var(--mono); font-size: .92em; }
   .mchat-row > svg { width: 30px; height: 30px; }
   .mchat-bubble { padding: 10px 12px; font-size: 13.5px; }
 }
+
+/* ------------------------------------------------------- entregables */
+.dl-steps { display: flex; gap: 4px; }
+.dl-step { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--faint); font-weight: 600; }
+.dl-step span { height: 5px; border-radius: 9px; background: rgba(148, 163, 255, 0.15); }
+.dl-step.done { color: var(--text); }
+.dl-step.done span { background: linear-gradient(90deg, var(--good), var(--accent2)); }
+.dl-step.now { color: var(--accent2); }
+.dl-step.now span { background: var(--accent2); animation: pulse 1.4s infinite; }
+.dl-doc { max-height: 520px; overflow-y: auto; padding: 14px; border-radius: 12px; background: rgba(7, 11, 26, 0.55); border: 1px solid var(--line); }
+.dl-table-wrap { overflow: auto; max-height: 420px; border-radius: 12px; border: 1px solid var(--line); }
+.dl-table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.dl-table th { position: sticky; top: 0; background: #4c1d95; color: #fff; text-align: left; padding: 7px 10px; white-space: nowrap; }
+.dl-table td { padding: 6px 10px; border-top: 1px solid var(--line); white-space: nowrap; }
+.dl-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.dl-table td.formula { color: #c4b5fd; font-family: var(--mono); font-size: 12px; }
+.dl-file { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.dl-file-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 12px; background: rgba(148, 163, 255, 0.06); border: 0; cursor: pointer; text-align: left; }
+.dl-code { margin: 0; max-height: 420px; overflow: auto; padding: 12px; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: rgba(7, 11, 26, 0.75); }
+@media (max-width: 860px) { .dl-doc { max-height: none; } }

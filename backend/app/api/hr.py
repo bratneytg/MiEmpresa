@@ -50,6 +50,8 @@ class DepartmentIn(BaseModel):
     mission: str = Field(default="", max_length=2000)
     importance: str = Field(default="media", pattern="^(alta|media|baja)$")
     moderator_model_id: int | None = None
+    deliverable_kind: str = Field(default="informe", pattern="^(informe|hoja|codigo)$")
+    executor_model_id: int | None = None
     active: bool = True
     sort_order: int = 0
     create_default_agents: bool = True
@@ -136,6 +138,7 @@ def create_department(body: DepartmentIn, db: Session = Depends(get_db)):
     s = db.scalar(select(HRSettings).limit(1))
     d = Department(slug=slug, name=body.name, icon=body.icon, color=body.color, mission=body.mission,
                    importance=body.importance, moderator_model_id=body.moderator_model_id,
+                   deliverable_kind=body.deliverable_kind, executor_model_id=body.executor_model_id,
                    active=body.active, sort_order=body.sort_order)
     db.add(d)
     db.flush()
@@ -177,6 +180,9 @@ def update_department(did: int, body: DepartmentIn, db: Session = Depends(get_db
     d.name, d.icon, d.color, d.mission, d.active, d.sort_order = (body.name, body.icon, body.color, body.mission,
                                                                   body.active, body.sort_order)
     d.importance, d.moderator_model_id = body.importance, body.moderator_model_id
+    if body.executor_model_id and db.get(ModelConfig, body.executor_model_id) is None:
+        raise HTTPException(400, "Modelo no válido")
+    d.deliverable_kind, d.executor_model_id = body.deliverable_kind, body.executor_model_id
     db.commit()
     return serial.department(d)
 

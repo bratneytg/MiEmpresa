@@ -88,6 +88,10 @@ class Department(Base):
     color: Mapped[str] = mapped_column(String(16), default="#6366f1")
     mission: Mapped[str] = mapped_column(Text, default="")
     importance: Mapped[str] = mapped_column(String(10), default="media")  # alta | media | baja
+    # Qué produce el departamento cuando apruebas su solución: informe | hoja | codigo
+    deliverable_kind: Mapped[str] = mapped_column(String(15), default="informe")
+    # Modelo que redacta/implementa el entregable (vacío = el del agente ganador)
+    executor_model_id: Mapped[int | None] = mapped_column(ForeignKey("model_configs.id", ondelete="SET NULL"), nullable=True)
     # Moderador propio (p. ej. uno mejor para Legal/Finanzas y uno barato para Soporte). Vacío = el de Ajustes.
     moderator_model_id: Mapped[int | None] = mapped_column(ForeignKey("model_configs.id", ondelete="SET NULL"), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -282,3 +286,36 @@ class InterdeptRequest(Base):
     resulting_challenge_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Deliverable(Base):
+    """Entregable de un departamento: la solución ganadora convertida en algo usable.
+
+    Flujo: propuesto (automático, sin coste) → aprobado por ti → generando (worker) → listo | error.
+    Nada se genera ni se publica sin tu aprobación. El código va a una rama + Pull Request: fusionarlo es decisión tuya.
+    """
+
+    __tablename__ = "deliverables"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    challenge_id: Mapped[int] = mapped_column(ForeignKey("challenges.id", ondelete="CASCADE"), index=True)
+    analysis_id: Mapped[int | None] = mapped_column(ForeignKey("dept_analyses.id", ondelete="CASCADE"), nullable=True)
+    department_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    proposal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(15), default="informe")  # informe | hoja | codigo
+    status: Mapped[str] = mapped_column(String(20), default="propuesto")  # propuesto|aprobado|generando|listo|error|descartado
+    title: Mapped[str] = mapped_column(String(250), default="")
+    plan: Mapped[str] = mapped_column(Text, default="")  # qué se va a producir (antes de aprobar)
+    instructions: Mapped[str] = mapped_column(Text, default="")  # tus indicaciones al aprobar
+    summary: Mapped[str] = mapped_column(Text, default="")  # resultado
+    content_md: Mapped[str] = mapped_column(Text, default="")  # documento principal en markdown (vista previa)
+    preview: Mapped[dict] = mapped_column(JSON, default=dict)  # hojas (tabla) o archivos de código
+    files: Mapped[list] = mapped_column(JSON, default=list)  # [{name, size, mime}]
+    pr_url: Mapped[str] = mapped_column(String(300), default="")
+    branch: Mapped[str] = mapped_column(String(200), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    model_label: Mapped[str] = mapped_column(String(120), default="")
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

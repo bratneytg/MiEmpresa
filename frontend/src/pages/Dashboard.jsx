@@ -6,11 +6,12 @@ import Avatar from '../components/Avatar'
 import OrgChart from '../components/OrgChart'
 import { Empty, Loading, Ring, StatusBadge, fadeUp, useIsMobile } from '../components/ui'
 import { ago, usd } from '../lib/format'
-import { useApi } from '../lib/store'
+import { useApi, useCompany } from '../lib/store'
 
 export default function Dashboard() {
   const nav = useNavigate()
   const isMobile = useIsMobile()
+  const { toApprove } = useCompany()
   const { data, error } = useApi('/api/overview', { poll: 5000 })
   if (error && !data) return <Empty emoji="📡" title="Sin conexión">{error}</Empty>
   if (!data) return <Loading />
@@ -138,6 +139,11 @@ export default function Dashboard() {
           </motion.div>
         ))}
       </div>
+      {toApprove > 0 && (
+        <Link to="/entregables" className="card row mt2" style={{ borderLeft: '4px solid #fbbf24' }}>
+          <span style={{ fontSize: 24 }}>📦</span> <div className="grow"><b>{toApprove} entregable(s) esperan tu aprobación</b><div className="small muted">Soluciones ganadoras listas para convertirse en informes, Excel o código</div></div><ArrowRight />
+        </Link>
+      )}
       {data.pending_requests > 0 && (
         <Link to="/rrhh?tab=solicitudes" className="card row mt2 request-card">
           <Inbox /> <div className="grow"><b>{data.pending_requests} solicitud(es) entre departamentos</b><div className="small muted">Decide si se consulta a otro departamento</div></div><ArrowRight />

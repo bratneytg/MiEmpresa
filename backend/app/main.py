@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
-from .api import auth, company, hr
+from .api import auth, company, deliverables_api, hr
 from .db import init_db, session_scope
 from .seed import seed
 
@@ -53,6 +53,7 @@ async def security_headers(request: Request, call_next):
 app.include_router(auth.router)
 app.include_router(company.router)
 app.include_router(hr.router)
+app.include_router(deliverables_api.router)
 
 
 @app.get("/api/health")

@@ -5,18 +5,18 @@ const CompanyCtx = createContext(null)
 
 /** Datos compartidos: departamentos (con agentes), modelos y proyectos. */
 export function CompanyProvider({ children }) {
-  const [data, setData] = useState({ departments: [], models: [], projects: [], pending: 0, loaded: false })
+  const [data, setData] = useState({ departments: [], models: [], projects: [], pending: 0, toApprove: 0, loaded: false })
   const reload = useCallback(async () => {
-    const [departments, models, projects, pending] = await Promise.all([
+    const [departments, models, projects, pending, toApprove] = await Promise.all([
       api.get('/api/hr/departments'), api.get('/api/hr/models'), api.get('/api/projects'),
-      api.get('/api/hr/requests?status=pendiente'),
+      api.get('/api/hr/requests?status=pendiente'), api.get('/api/deliverables?status=propuesto'),
     ])
-    setData({ departments, models, projects, pending: pending.length, loaded: true })
+    setData({ departments, models, projects, pending: pending.length, toApprove: toApprove.length, loaded: true })
   }, [])
   useEffect(() => { reload().catch(() => {}) }, [reload])
   useEffect(() => {
-    const t = setInterval(() => api.get('/api/hr/requests?status=pendiente')
-      .then((r) => setData((d) => ({ ...d, pending: r.length }))).catch(() => {}), 30000)
+    const t = setInterval(() => Promise.all([api.get('/api/hr/requests?status=pendiente'), api.get('/api/deliverables?status=propuesto')])
+      .then(([r, dl]) => setData((d) => ({ ...d, pending: r.length, toApprove: dl.length }))).catch(() => {}), 30000)
     return () => clearInterval(t)
   }, [])
 

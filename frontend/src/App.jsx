@@ -11,6 +11,7 @@ import ChallengeDetail from './pages/ChallengeDetail'
 import Challenges from './pages/Challenges'
 import Costs from './pages/Costs'
 import Dashboard from './pages/Dashboard'
+import Deliverables from './pages/Deliverables'
 import HR from './pages/HR'
 import Login from './pages/Login'
 import NewChallenge from './pages/NewChallenge'
@@ -78,6 +79,7 @@ export default function App() {
                 <Route path="desafios" element={<Challenges />} />
                 <Route path="desafios/:id" element={<ChallengeDetail />} />
                 <Route path="nuevo" element={<NewChallenge />} />
+                <Route path="entregables" element={<Deliverables />} />
                 <Route path="rrhh" element={<HR />} />
                 <Route path="proyectos" element={<Projects />} />
                 <Route path="costes" element={<Costs />} />

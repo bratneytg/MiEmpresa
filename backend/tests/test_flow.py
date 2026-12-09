@@ -213,3 +213,118 @@ def test_new_department_templates():
         assert len({models.get(a["model_id"]) or a["model_id"] for a in d["agents"]}) >= 3
         r = client.post("/api/hr/departments", headers=h, json={"name": "Compras", "n_agents": 2, "mix_providers": False})
         assert [a["archetype"] for a in r.json()["agents"]] == ["analista", "disruptivo"]
+
+
+def _run_dept(client, h, slug, title="Desafío", prompt="Necesitamos una solución concreta para esto"):
+    dept = next(d for d in client.get("/api/hr/departments", headers=h).json() if d["slug"] == slug)
+    cid = client.post("/api/challenges", headers=h, json={"title": title, "prompt": prompt, "department_ids": [dept["id"]],
+                                                         "simulation": True}).json()["id"]
+    asyncio.run(run_challenge(cid))
+    return client.get(f"/api/challenges/{cid}", headers=h).json()
+
+
+def test_deliverables_sheet_report_and_download():
+    from openpyxl import load_workbook
+
+    from app import deliverables as dl
+
+    with TestClient(app) as client:
+        h, _ = auth(client)
+        c = _run_dept(client, h, "finanzas", "Precio de Ganga")
+        assert len(c["deliverables"]) == 1
+        d = c["deliverables"][0]
+        assert d["status"] == "propuesto" and d["kind"] == "hoja" and d["files"] == []  # nada sin aprobar
+        r = client.post(f"/api/deliverables/{d['id']}/approve", headers=h, json={"instructions": "Precios en euros"})
+        assert r.json()["status"] == "aprobado"
+        assert dl.claim() == d["id"]
+        asyncio.run(dl.generate(d["id"]))
+        d = client.get(f"/api/deliverables/{d['id']}", headers=h).json()
+        assert d["status"] == "listo", d["error"]
+        names = [f["name"] for f in d["files"]]
+        xlsx = next(n for n in names if n.endswith(".xlsx"))
+        assert any(n.endswith(".docx") for n in names) and d["preview"]["sheets"]
+        wb = load_workbook(dl.file_path(d["id"], xlsx))
+        assert wb["Proyección"]["C2"].value == "=B2*Supuestos!B2"  # las fórmulas se conservan
+        # descarga con enlace firmado y sin cabecera de sesión
+        url = client.post(f"/api/deliverables/{d['id']}/files/{xlsx}/link", headers=h).json()["url"]
+        assert client.get(url).status_code == 200
+        assert client.get(url[:-3] + "xxx").status_code == 403
+        assert client.post(f"/api/deliverables/{d['id']}/files/..%2Fsecret_key/link", headers=h).status_code in (404, 405, 422)
+        assert dl.file_path(d["id"], "../../secret_key") is None
+
+        # Cambiar a informe y regenerar
+        client.post(f"/api/deliverables/{d['id']}/approve", headers=h, json={"kind": "informe"})
+        dl.claim()
+        asyncio.run(dl.generate(d["id"]))
+        d = client.get(f"/api/deliverables/{d['id']}", headers=h).json()
+        assert d["status"] == "listo" and "Resumen ejecutivo" in d["content_md"]
+
+
+def test_deliverable_code_pull_request(monkeypatch):
+    import json
+
+    import httpx
+
+    from app import deliverables as dl
+    from app.models import ApiKey, Project
+    from app.security import encrypt_secret
+
+    calls = []
+
+    def handler(req: httpx.Request):
+        u = str(req.url)
+        calls.append((req.method, u))
+        if u.endswith("/repos/yo/app"):
+            return httpx.Response(200, json={"default_branch": "main"})
+        if "/commits/main" in u:
+            return httpx.Response(200, json={"sha": "abc", "commit": {"tree": {"sha": "t0"}}})
+        if "raw.githubusercontent.com" in u:
+            return httpx.Response(200, text="# App\n")
+        if u.endswith("/git/blobs"):
+            return httpx.Response(201, json={"sha": "b1"})
+        if u.endswith("/git/trees"):
+            return httpx.Response(201, json={"sha": "t1"})
+        if u.endswith("/git/commits"):
+            assert json.loads(req.content)["parents"] == ["abc"]
+            return httpx.Response(201, json={"sha": "c1"})
+        if u.endswith("/git/refs"):
+            assert json.loads(req.content)["ref"].startswith("refs/heads/miempresa/")  # nunca la rama principal
+            return httpx.Response(201, json={})
+        if u.endswith("/pulls"):
+            return httpx.Response(201, json={"html_url": "https://github.com/yo/app/pull/7"})
+        return httpx.Response(404)
+
+    real = httpx.AsyncClient
+
+    class Fake(real):
+        def __init__(self, *a, **k):
+            k["transport"] = httpx.MockTransport(handler)
+            super().__init__(*a, **k)
+
+    monkeypatch.setattr(dl.httpx, "AsyncClient", Fake)
+    with session_scope() as db:
+        db.add(ApiKey(name="gh", provider="github", encrypted_value=encrypt_secret("ghp_x"), last4="x"))
+        pr = Project(name="App", repo_full_name="yo/app", file_tree="README.md\nsrc/main.py", knowledge="Una app")
+        db.add(pr)
+        db.flush()
+        pid = pr.id
+    with TestClient(app) as client:
+        h, _ = auth(client)
+        dept = next(d for d in client.get("/api/hr/departments", headers=h).json() if d["slug"] == "programacion")
+        cid = client.post("/api/challenges", headers=h, json={"title": "Bug", "prompt": "Arreglar el login", "project_ids": [pid],
+                                                             "department_ids": [dept["id"]], "simulation": True}).json()["id"]
+        asyncio.run(run_challenge(cid))
+        d = client.get(f"/api/challenges/{cid}", headers=h).json()["deliverables"][0]
+        assert d["kind"] == "codigo" and d["project"]["repo"] == "yo/app" and "Pull Request" in d["plan"]
+        client.post(f"/api/deliverables/{d['id']}/approve", headers=h, json={})
+        # en simulación no se abre PR de verdad: se prueba la función directamente
+        dl.claim()
+        asyncio.run(dl.generate(d["id"]))
+        d = client.get(f"/api/deliverables/{d['id']}", headers=h).json()
+        assert d["status"] == "listo", d["error"]
+        assert d["preview"]["files"][0]["path"] == "docs/MIEMPRESA.md" and "codigo.zip" in [f["name"] for f in d["files"]]
+    head = asyncio.run(dl._gh_head("yo/app", "ghp_x"))
+    branch, url = asyncio.run(dl._gh_pull_request("yo/app", "ghp_x", head,
+                                                  [{"path": "a.py", "action": "crear", "content": "x=1"}], "T", "B", 1))
+    assert url.endswith("/pull/7") and branch.startswith("miempresa/")
+    assert not any("/git/refs/heads/main" in u for _, u in calls)

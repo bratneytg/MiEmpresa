@@ -58,6 +58,24 @@ Si falta la clave de un proveedor, ese agente usa el modelo por defecto (Claude 
 
 El esfuerzo de razonamiento de cada modelo se ajusta en su ficha: más esfuerzo da respuestas más pensadas y más caras.
 
+## Entregables: de la idea a la acción (con tu aprobación)
+
+Cuando un departamento termina un desafío, la solución ganadora queda como **entregable propuesto**. Hasta ese momento no ha costado nada. Tú decides:
+
+1. **Aprobar**: puedes elegir otra de las tres soluciones, cambiar el formato y añadir indicaciones. El servidor lo genera en segundo plano.
+2. **Descartar**: no se hace nada.
+
+| Formato | Qué obtienes | Por defecto en |
+|---|---|---|
+| 📄 Informe | Word (.docx) y markdown | Legal, Seguridad, Producto, Administración, Soporte, Laboratorio |
+| 📊 Hoja de cálculo | Excel (.xlsx) con fórmulas e informe explicativo | Finanzas, Datos, Marketing |
+| 🧩 Código | Rama nueva y **Pull Request** en el repo del proyecto, más un .zip | Programación |
+
+- El código **nunca se fusiona solo**. Se sube a una rama `miempresa/entregable-…` y se abre un Pull Request: lo revisas y lo aceptas tú en GitHub. Para eso, el token de GitHub de RRHH necesita permiso **Contents: Read and write** y **Pull requests: Read and write** en ese repo. Si el desafío no tiene proyecto con repo, el código se entrega como .zip.
+- Los demás formatos solo crean archivos para descargar: no se envía ni se publica nada.
+- En RRHH → departamento puedes cambiar qué entrega cada uno y qué modelo lo elabora. Por defecto es el moderador; en Programación, Sonnet.
+- Las descargas usan enlaces firmados que caducan a los 10 minutos, también desde Android.
+
 ## Proyectos: que los agentes lean tu código
 
 Los agentes no leen el repositorio entero en cada desafío, porque sería caro. El servidor lee cada proyecto **una vez**, en modo **solo lectura**, y genera una **ficha técnica**: qué es, estado, tecnología, funcionalidades, datos personales, monetización y riesgos. Cuando eliges un proyecto en un desafío, los agentes reciben esa ficha.

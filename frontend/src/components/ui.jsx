@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { STATUS } from '../lib/format'
@@ -38,7 +39,8 @@ export function Modal({ open, onClose, title, children, width }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
-  return (
+  // Portal al body: así ninguna tarjeta animada (con transform) puede recortar o tapar la ventana
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div className="modal-back" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -50,7 +52,8 @@ export function Modal({ open, onClose, title, children, width }) {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   )
 }
 

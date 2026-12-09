@@ -182,6 +182,9 @@ def get_challenge(cid: int, after_event: int = 0, db: Session = Depends(get_db))
         raise HTTPException(404, "Desafío no encontrado")
     events = db.scalars(select(Event).where(Event.challenge_id == cid, Event.id > after_event).order_by(Event.id)).all()
     reqs = db.scalars(select(InterdeptRequest).where(InterdeptRequest.challenge_id == cid)).all()
+    from ..models import Deliverable
+    from .deliverables_api import serial as deliverable_serial
+    dels = db.scalars(select(Deliverable).where(Deliverable.challenge_id == cid)).all()
     out = serial.challenge_summary(c)
     out.update({
         "prompt": c.prompt, "context": c.context, "router_reason": c.router_reason,
@@ -190,6 +193,7 @@ def get_challenge(cid: int, after_event: int = 0, db: Session = Depends(get_db))
         "events": [{"id": e.id, "kind": e.kind, "message": e.message, "department_id": e.department_id,
                     "agent_id": e.agent_id, "created_at": e.created_at} for e in events],
         "requests": [serial.request(r) for r in reqs],
+        "deliverables": [deliverable_serial(d, db) for d in dels],
     })
     return out
 
@@ -201,6 +205,10 @@ def retry_challenge(cid: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Desafío no encontrado")
     if c.status in ("queued", "running"):
         raise HTTPException(409, "El desafío ya está en marcha")
+    from ..models import Deliverable
+    from .deliverables_api import delete_files_of_challenge
+    delete_files_of_challenge(db, cid)
+    db.execute(delete(Deliverable).where(Deliverable.challenge_id == cid))
     db.execute(delete(DeptAnalysis).where(DeptAnalysis.challenge_id == cid))
     db.execute(delete(InterdeptRequest).where(InterdeptRequest.challenge_id == cid,
                                               InterdeptRequest.status == "pendiente"))
@@ -229,6 +237,8 @@ def delete_challenge(cid: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Desafío no encontrado")
     if c.status == "running":
         raise HTTPException(409, "Espera a que termine el análisis")
+    from .deliverables_api import delete_files_of_challenge
+    delete_files_of_challenge(db, cid)
     db.delete(c)
     db.commit()
     return {"ok": True}
